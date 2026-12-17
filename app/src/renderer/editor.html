@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; img-src 'self' file: data:; media-src 'self' file:; style-src 'self' 'unsafe-inline'">
+  <title>진숲의 흔적들 만들기 · 손보기</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="editor.css">
+</head>
+<body class="editor">
+  <header class="ed-head">
+    <button id="back">← 처음 화면</button>
+    <div class="ed-title">
+      <b>손보기</b>
+      <span id="summary"></span>
+    </div>
+    <span id="saved" class="saved"></span>
+    <button id="undo" disabled>되돌리기</button>
+    <button id="render" class="primary">손본 대로 영상 만들기</button>
+  </header>
+
+  <div class="ed-body">
+    <aside id="strip"></aside>
+
+    <section id="inspector">
+      <div class="insp-top">
+        <button id="prev" title="앞 장면 (←)">‹</button>
+        <h2 id="insp-title"></h2>
+        <button id="next" title="다음 장면 (→)">›</button>
+      </div>
+      <p id="insp-sub" class="sub"></p>
+      <div id="insp-body"></div>
+
+      <div class="preview-box">
+        <div class="preview-head">
+          <b>미리보기</b>
+          <button id="preview-btn">이 장면 앞뒤로 미리보기</button>
+        </div>
+        <div id="preview-wait" class="wait" hidden>미리보기를 만드는 중입니다…</div>
+        <video id="preview" controls hidden></video>
+        <p class="hint">미리보기는 화질을 낮춰 빠르게 만듭니다. 고친 내용은 저절로 저장됩니다.</p>
+      </div>
+    </section>
+  </div>
+
+  <div id="picker" class="overlay" hidden>
+    <div class="sheet">
+      <div class="sheet-head">
+        <b id="picker-title">사진 고르기</b>
+        <label class="only-unused"><input type="checkbox" id="only-unused"> 아직 안 쓴 것만</label>
+        <button id="picker-close">닫기</button>
+      </div>
+      <div id="picker-grid"></div>
+    </div>
+  </div>
+
+  <div id="render-view" class="overlay" hidden>
+    <div class="sheet small">
+      <h2 id="rv-title">영상을 만들고 있습니다</h2>
+      <div class="bar"><div id="rv-fill"></div></div>
+      <p id="rv-status" class="status"></p>
+      <div id="rv-result" hidden>
+        <video id="rv-player" controls></video>
+        <p id="rv-path" class="path"></p>
+      </div>
+      <pre id="rv-error" class="rv-error" hidden></pre>
+      <div class="actions">
+        <button id="rv-cancel">멈추기</button>
+        <button id="rv-reveal" class="primary" hidden>Finder에서 보기</button>
+        <button id="rv-close" hidden>손보기로 돌아가기</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="editor.js"></script>
+</body>
+</html>

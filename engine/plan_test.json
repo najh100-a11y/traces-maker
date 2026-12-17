@@ -1,0 +1,46 @@
+{
+  "first_beat": 40,
+  "last_beat": 96,
+  "fade_beat": 93,
+  "tail": 0.9,
+  "shots": [
+    {"beat": 40, "kind": "title", "trans": "fadein",
+     "texts": [[40, "2026년", 84, [235, 207, 150], 400],
+               [42, "진숲의 흔적들", 190, [255, 255, 255], 565],
+               [44, "진실한숲교회", 64, [235, 207, 150], 745]]},
+
+    {"beat": 48, "src": "m01_02.jpg", "month": 1, "trans": "zoom"},
+    {"beat": 50, "src": "m01_05.jpg", "month": 1, "trans": "whipL", "fy": 0.32},
+    {"beat": 52, "kind": "split", "month": 1, "trans": "split",
+     "src": [["m01_06.jpg", 0.5, 0.45], ["m01_07.jpg", 0.6, 0.35]]},
+    {"beat": 54, "kind": "clip", "src": "clip_jan.mp4", "from": 1.8, "layout": "portrait", "month": 1, "trans": "leak"},
+
+    {"beat": 56, "src": "m02_05.jpg", "month": 2, "trans": "spin"},
+    {"beat": 58, "src": "m02_02.jpg", "month": 2, "trans": "whipU"},
+    {"beat": 60, "kind": "split", "month": 2, "trans": "split",
+     "src": [["m02_01.jpg", 0.4, 0.45], ["m02_03.jpg", 0.5, 0.5]]},
+    {"beat": 62, "src": "m02_07.jpg", "month": 2, "trans": "whipR"},
+
+    {"beat": 64, "src": "m04_01.jpg", "month": 4, "trans": "flash", "fy": 0.55},
+    {"beat": 66, "src": "m04_03.jpg", "month": 4, "trans": "whipL"},
+    {"beat": 68, "src": "m04_04.jpg", "month": 4, "trans": "pop"},
+    {"beat": 69, "src": "m04_04.jpg", "month": 4, "trans": "punch", "zoom": 1.7, "fx": 0.47, "fy": 0.42},
+    {"beat": 70, "src": "m04_05.jpg", "month": 4, "trans": "glitch"},
+
+    {"beat": 72, "src": "m05_03.jpg", "month": 5, "trans": "flash", "fy": 0.6},
+    {"beat": 74, "src": "m05_02.jpg", "month": 5, "trans": "whipR", "fx": 0.55, "fy": 0.45},
+    {"beat": 75, "src": "m05_01.jpg", "month": 5, "trans": "pop"},
+    {"beat": 76, "kind": "clip", "src": "clip_may.mp4", "from": 0.3, "layout": "full", "month": 5, "trans": "zoom"},
+
+    {"beat": 80, "src": "m07_03.jpg", "month": 7, "trans": "flash", "fy": 0.45},
+    {"beat": 82, "src": "m07_04.jpg", "month": 7, "trans": "whipL", "fy": 0.3},
+    {"beat": 83, "src": "m07_05.jpg", "month": 7, "trans": "pop"},
+    {"beat": 84, "src": "m07_02.jpg", "month": 7, "trans": "glitch", "fy": 0.55},
+    {"beat": 86, "kind": "clip", "src": "clip_jul.mp4", "from": 1.0, "layout": "portrait", "month": 7, "trans": "spin"},
+    {"beat": 90, "src": "m07_01.jpg", "month": 7, "trans": "zoom"},
+
+    {"beat": 92, "kind": "end", "trans": "leak",
+     "texts": [[92, "logo_badge.png", 430, null, 440],
+               [94, "하나님, 우리, 세상을 향해 진실하게 대답하는 교회", 50, [235, 207, 150], 820]]}
+  ]
+}

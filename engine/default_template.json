@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "name": "기본 틀",
+  "label": "{연도}년 {월}월의 흔적들",
+  "intro": {
+    "on": true,
+    "beats": 8,
+    "lines": [
+      {"beat": 0, "text": "{로고}", "size": 500, "y": 400, "burst": true},
+      {"beat": 2, "text": "{교회}", "size": 110, "color": "white", "y": 770},
+      {"beat": 4, "text": "{표어}", "size": 48, "color": "wheat", "y": 880}
+    ]
+  },
+  "cover": {
+    "on": true,
+    "beats": 8,
+    "panel_h": 262,
+    "lines": [
+      {"beat": 0, "text": "{연도}년", "size": 56, "color": "wheat", "y": 48},
+      {"beat": 2, "text": "{제목}", "size": 128, "color": "white", "y": 134},
+      {"beat": 4, "text": "{교회}", "size": 46, "color": "wheat", "y": 220}
+    ]
+  },
+  "ending": {
+    "on": true,
+    "x": 1350,
+    "lines": [
+      {"beat": 2, "text": "{로고}", "size": 250, "y": 290},
+      {"beat": 3, "text": "{교회}", "size": 110, "color": "white", "y": 515},
+      {"beat": 4, "text": "{표어}", "size": 46, "color": "wheat", "y": 635, "wrap": true},
+      {"beat": 6, "text": "{마지막문구}", "size": 62, "color": "coral", "y": 884}
+    ]
+  }
+}

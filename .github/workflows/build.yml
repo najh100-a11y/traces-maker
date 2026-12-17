@@ -1,0 +1,91 @@
+# Builds the Mac and Windows installers on GitHub's machines.
+# Runs on every push to main (installers kept as downloadable "artifacts" for 14 days),
+# and on a version tag like v0.2.0 it also publishes them on the Releases page.
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            dist: dist:win
+            ffmpeg: app/node_modules/ffmpeg-static/ffmpeg.exe
+            engine: build/dist/montage-engine/montage-engine.exe
+            files: app/release/*.exe
+          - os: macos-14
+            dist: dist:mac
+            ffmpeg: app/node_modules/ffmpeg-static/ffmpeg
+            engine: build/dist/montage-engine/montage-engine
+            files: app/release/*.dmg
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: '1'
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: engine/requirements.txt
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Install
+        run: |
+          python -m pip install -r engine/requirements.txt
+          cd app && npm ci
+
+      - name: Check the engine (made-up photos in a Korean-named folder)
+        run: MONTAGE_FFMPEG="$PWD/${{ matrix.ffmpeg }}" python engine/ci_smoke.py
+
+      - name: Bundle the engine
+        run: python engine/build_engine.py
+
+      - name: Check the bundled engine
+        run: MONTAGE_FFMPEG="$PWD/${{ matrix.ffmpeg }}" python engine/ci_smoke.py "${{ matrix.engine }}"
+
+      - name: Build the installer
+        run: cd app && npm run ${{ matrix.dist }} -- --publish never
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-${{ matrix.os }}
+          path: ${{ matrix.files }}
+          retention-days: 14
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: installers
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: installers/*
+          body: |
+            ## 받는 법
+            - 윈도: `TracesMaker-Setup-…exe`를 받아 실행합니다. "Windows의 PC 보호" 창이 뜨면 **추가 정보 → 실행**을 누릅니다.
+            - 맥(Apple Silicon): `…mac-arm64.dmg`를 열고 TracesMaker를 응용 프로그램 폴더로 끌어 넣습니다. 처음 열 때 경고가 뜨면 **시스템 설정 → 개인정보 보호 및 보안**에서 **그래도 열기**를 누릅니다.
+            - 서명하지 않은 프로그램이라 처음 한 번 이런 경고가 뜹니다.

@@ -1,0 +1,88 @@
+{
+  "name": "traces-maker",
+  "productName": "TracesMaker",
+  "version": "0.1.0",
+  "description": "진숲의 흔적들: 사진과 영상, 노래로 돌아보기 영상을 만드는 프로그램",
+  "main": "dist/main.js",
+  "private": true,
+  "scripts": {
+    "build:ts": "tsc && node scripts/copy-renderer.js",
+    "start": "npm run build:ts && electron .",
+    "engine": "cd .. && python3 engine/build_engine.py",
+    "dist:mac": "npm run build:ts && electron-builder --mac --arm64",
+    "dist:win": "npm run build:ts && electron-builder --win --x64"
+  },
+  "build": {
+    "appId": "org.sincereforest.tracesmaker",
+    "productName": "TracesMaker",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**",
+      "assets/**",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "node_modules/ffmpeg-static/**",
+      "assets/**"
+    ],
+    "extraResources": [
+      {
+        "from": "../build/dist/montage-engine",
+        "to": "engine"
+      },
+      {
+        "from": "../engine/default_template.json",
+        "to": "default_template.json"
+      }
+    ],
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "category": "public.app-category.video",
+      "identity": null,
+      "icon": "assets/icon.png",
+      "artifactName": "TracesMaker-${version}-mac-${arch}.${ext}"
+    },
+    "dmg": {
+      "artifactName": "TracesMaker-${version}-mac-arm64.dmg"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.png"
+    },
+    "nsis": {
+      "artifactName": "TracesMaker-Setup-${version}.exe",
+      "shortcutName": "TracesMaker"
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "electron": "^45.8.1",
+    "electron-builder": "^26.18.0",
+    "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "ffmpeg-static": "^5.3.0"
+  }
+}

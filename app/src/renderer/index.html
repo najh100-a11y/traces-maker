@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; img-src 'self' file: data:; media-src 'self' file:; style-src 'self' 'unsafe-inline'">
+  <title>진숲의 흔적들 만들기</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="mark" aria-hidden="true"></span>
+      <div>
+        <h1>진숲의 흔적들 만들기</h1>
+        <p>사진과 영상, 노래를 고르면 박자에 맞춘 돌아보기 영상을 만들어 드립니다.</p>
+      </div>
+    </div>
+  </header>
+
+  <main id="form-view">
+    <section class="card">
+      <h2><span class="num">1</span>자료 고르기</h2>
+      <div class="row">
+        <div class="label">사진 폴더<small>안에 1월, 2월 … 폴더가 있는 폴더</small></div>
+        <div class="value" id="photos-value">아직 고르지 않았습니다</div>
+        <button class="pick" data-pick="photos">고르기</button>
+      </div>
+      <div id="months" class="months" hidden></div>
+      <div class="row">
+        <div class="label">노래<small>mp3, m4a, wav</small></div>
+        <div class="value" id="song-value">아직 고르지 않았습니다</div>
+        <button class="pick" data-pick="song">고르기</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2><span class="num">2</span>글자와 로고</h2>
+      <div class="tpl-bar">
+        <label for="tpl-select">틀</label>
+        <select id="tpl-select"><option value="">기본 틀</option></select>
+        <button id="tpl-save">지금 내용을 틀로 저장</button>
+        <button id="tpl-import">불러오기</button>
+        <button id="tpl-export" disabled>내보내기</button>
+        <button id="tpl-delete" disabled>지우기</button>
+      </div>
+      <p class="tpl-hint">틀에는 아래 글자·서체·로고와 처음·끝 장면의 글자 배치가 함께 담깁니다. 내년에는 틀을 고르고 연도만 바꾸면 됩니다.</p>
+      <p id="tpl-msg" class="tpl-msg"></p>
+      <div class="grid">
+        <label>연도<input id="year" type="number" min="2000" max="2100"></label>
+        <label>제목<input id="title" type="text"></label>
+        <label>교회 이름<input id="church" type="text"></label>
+        <label class="wide">표어<input id="motto" type="text"></label>
+        <label class="wide">마지막 문구<small class="hint">노래 전체 영상의 끝 장면에 표어 아래로 뜹니다. 비워 두면 넣지 않습니다.</small>
+          <input id="ending" type="text" placeholder="예: 2027년에도 함께 걸어요"></label>
+      </div>
+      <div class="row">
+        <div class="label">서체<small>ttf 또는 otf 파일</small></div>
+        <div class="value" id="font-value"></div>
+        <button class="pick" data-pick="font">바꾸기</button>
+      </div>
+      <div class="row">
+        <div class="label">교회 로고<small>투명 배경 PNG</small></div>
+        <div class="value logo-value"><img id="logo-img" alt=""><span id="logo-value"></span></div>
+        <button class="pick" data-pick="logo">바꾸기</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2><span class="num">3</span>만들기</h2>
+      <div class="lengths">
+        <label class="choice"><input type="radio" name="length" value="test">
+          <span><b>30초 시험</b><small>노래가 커지는 대목 앞뒤로 31초. 1분 안에 나옵니다.</small></span></label>
+        <label class="choice"><input type="radio" name="length" value="full">
+          <span><b>노래 전체</b><small>로고 인트로와 단체사진 표지로 시작해 사진 아치로 끝납니다. 몇 분 걸립니다.</small></span></label>
+      </div>
+      <label class="check"><input type="checkbox" id="clipSound">
+        <span><b>영상 소리 켜기</b><small>영상 속 목소리와 소리를 살리고, 그동안 노래를 자동으로 낮춥니다. 소리 나는 영상은 두 마디(약 4초)로 조금 길게 들어갑니다.</small></span></label>
+      <div class="row">
+        <div class="label">저장할 곳</div>
+        <div class="value" id="outDir-value"></div>
+        <button class="pick" data-pick="outDir">바꾸기</button>
+      </div>
+      <p id="missing" class="missing"></p>
+      <p id="edited-note" class="edited-note" hidden>이 길이로 손본 장면이 있습니다. '영상 만들기'를 누르면 장면을 새로 짜므로 손본 내용이 사라집니다.
+        손본 대로 다시 만들려면 '손보기'에서 '손본 대로 영상 만들기'를 누르세요.</p>
+      <div class="make-row">
+        <button id="make" class="primary">영상 만들기</button>
+        <button id="edit" hidden>손보기</button>
+      </div>
+    </section>
+  </main>
+
+  <main id="run-view" hidden>
+    <section class="card run">
+      <h2 id="run-title">영상을 만들고 있습니다</h2>
+      <ol class="stages">
+        <li data-stage="prepare">사진과 영상 정리</li>
+        <li data-stage="analyze">노래 박자 분석</li>
+        <li data-stage="plan">장면 배치</li>
+        <li data-stage="render">영상 그리기</li>
+      </ol>
+      <div class="bar"><div id="bar-fill"></div></div>
+      <p id="run-status" class="status">준비하고 있습니다…</p>
+      <div id="result" hidden>
+        <video id="player" controls></video>
+        <p id="out-path" class="path"></p>
+        <div class="actions">
+          <button id="reveal" class="primary">Finder에서 보기</button>
+          <button id="edit2">손보기 (사진·순서·효과 고치기)</button>
+          <button id="again">처음 화면으로</button>
+        </div>
+      </div>
+      <div id="failure" hidden>
+        <p class="error-msg" id="error-msg"></p>
+        <details><summary>자세한 내용</summary><pre id="error-detail"></pre></details>
+        <div class="actions"><button id="back">처음 화면으로</button></div>
+      </div>
+      <div class="actions" id="running-actions"><button id="cancel">멈추기</button></div>
+      <details class="log"><summary>작업 기록</summary><pre id="log"></pre></details>
+    </section>
+  </main>
+
+  <dialog id="name-dialog">
+    <form method="dialog">
+      <b>틀 이름</b>
+      <p class="tpl-hint">같은 이름이 있으면 그 틀을 지금 내용으로 고칩니다.</p>
+      <input id="tpl-name" type="text" maxlength="40">
+      <div class="actions"><button value="cancel" formnovalidate>취소</button><button id="tpl-name-ok" value="ok" class="primary">저장</button></div>
+    </form>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>

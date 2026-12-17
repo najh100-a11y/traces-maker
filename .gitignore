@@ -1,0 +1,11 @@
+.venv/
+work/
+output/
+testdata/
+__pycache__/
+.DS_Store
+build/
+app/node_modules/
+app/dist/
+app/release/
+*.log
