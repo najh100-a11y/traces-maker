@@ -120,3 +120,12 @@ Claude 채팅에서 만든 시험 엔진이 `engine/` 폴더에 있다. `montage
 - 렌더러(`montage.py`의 `audio_graph`): 영상 소리를 쓰는 구간만큼 잘라 앞뒤를 짧게 페이드하고, 그 시각에 맞춰 노래와 섞는다(amix normalize=0). 노래는 영상 소리가 나기 0.35초 전부터 0.2배(약 -14dB)로 내려갔다가 끝나고 0.35초 동안 돌아온다(DUCK, DUCK_RAMP). 영상 소리는 쓰는 부분의 평균 크기를 재서 -17dB에 맞춘다(최대 4배 키우고 최소 0.25배로 줄임, `clip_gain`). 미리보기 구간(--from/--to)에도 같은 방식이 적용된다.
 - 손보기 화면: 영상 장면마다 '이 영상의 소리 켜기'와 소리 크기(0~200%, `volume`)를 고칠 수 있고, 소리를 켠 장면 카드에는 🔊가 붙는다. 손보기에서 켠 영상은 길이가 그대로라 짧으면 말이 잘릴 수 있다고 안내한다.
 - 앱에 든 ffmpeg 6.0으로도 섞기가 되는 것을 확인했다.
+
+## 윈도용과 GitHub 빌드 (2026-12-18)
+
+- 저장소: https://github.com/najh100-a11y/traces-maker (공개, 사용자가 정함). 사진·노래·작업 폴더(testdata, work, output, build, release)는 올리지 않는다. 커밋 작성자는 GitHub no-reply 주소로 둔다(저장소 git config).
+- 윈도 설치 파일은 이 맥에서 만들 수 없다(PyInstaller는 그 OS에서만 묶인다). `.github/workflows/build.yml`이 main에 올릴 때마다 GitHub의 windows-latest와 macos-15(애플 실리콘)에서 엔진 자체 점검 → 엔진 묶기 → 묶은 엔진 점검 → 설치 파일(윈도 `TracesMaker-Setup-<버전>.exe`, NSIS / 맥 dmg)을 만들어 Actions의 artifact로 14일 남긴다. `v0.2.0` 같은 태그를 올리면 Releases에 설치 파일이 붙는다.
+- 자체 점검 `engine/ci_smoke.py`: 한글 이름 폴더('한글 폴더 시험/사진 모음/1월') 안에 가짜 사진·세로 사진·소리 있는 영상·110BPM 가짜 노래를 만들어 30초 시험, 노래 전체(+영상 소리), 미리보기를 돌리고 결과(길이, 소리, 장면 종류, 작은 그림)를 확인한다. `python engine/ci_smoke.py [엔진 실행 파일]`.
+- 윈도 대비 엔진 변경: OpenCV는 윈도에서 한글 경로를 못 열어서 사진은 `tools.imread/imwrite`(numpy 경유), 영상은 ffmpeg로 읽는다(`VideoReader`, `video_frame`, `video_info`). 얼굴 찾기 파일은 메모리에서 읽고(`face_detector`), 서체는 바이트로 읽어 쓴다. 모든 json·글자 파일은 UTF-8로 열고, cli.py가 출력도 UTF-8로 맞춘다. 영상 클립 화면은 예전보다 한 프레임(1/30초) 이르게 나오는 것 말고는 결과가 같다.
+- ffmpeg 6.0(앱에 든 것)에서 `-shortest`가 짧은 구간의 소리를 버리는 문제가 있어 빼고, 미리보기 축소도 filter_complex 안에서 한다.
+- 앱: 엔진을 창 없이 띄우고(windowsHide), 멈추기는 윈도에서 taskkill /T로 ffmpeg까지 끈다. 엔진에 PYTHONUTF8=1을 넘긴다. 화면의 파일 주소는 윈도 드라이브 경로(C:\...)도 처리한다. 빌드 스크립트는 `engine/build_engine.py`(맥·윈도 공용)와 `app/scripts/copy-renderer.js`, `npm run dist:win`.

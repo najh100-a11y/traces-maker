@@ -20,7 +20,7 @@ jobs:
             ffmpeg: app/node_modules/ffmpeg-static/ffmpeg.exe
             engine: build/dist/montage-engine/montage-engine.exe
             files: app/release/*.exe
-          - os: macos-14
+          - os: macos-15
             dist: dist:mac
             ffmpeg: app/node_modules/ffmpeg-static/ffmpeg
             engine: build/dist/montage-engine/montage-engine
