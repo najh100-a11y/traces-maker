@@ -3,7 +3,8 @@
   python analyze_song.py <song.mp3> <out.json>
 
 Writes beats (seconds), bpm, which beat starts a bar, a loudness level per bar
-(0 quiet, 1 middle, 2 loud) and the moments where the song suddenly opens up.
+(0 quiet, 1 middle, 2 loud), the moments where the song suddenly opens up, and
+how hard the drums hit on each beat (cymbal and snare energy, 1 = the song's usual beat).
 """
 import json, sys
 import numpy as np
@@ -13,6 +14,7 @@ import os
 
 SR = 22050
 HOP = 256                                             # ~12 ms steps for beat times
+VERSION = 2                                           # bump when the analysis gains new fields
 
 
 def constant_grid(beat_t, dur):
@@ -35,7 +37,8 @@ def main(song, out):
     sig = [os.path.abspath(song), st.st_size, int(st.st_mtime)]
     if os.path.exists(out):
         try:
-            if json.load(open(out, encoding='utf-8')).get('signature') == sig:
+            old = json.load(open(out, encoding='utf-8'))
+            if old.get('signature') == sig and old.get('version', 1) >= VERSION:
                 print('same song as last time: reusing the analysis')
                 progress('analyze', 1, 1)
                 return
@@ -93,10 +96,24 @@ def main(song, out):
         if jump > 2.5 and bars[k]['db'] > full - 5.5:
             rises.append(dict(time=bars[k]['time'], beat=bars[k]['beat'], jump_db=round(jump, 1)))
 
+    # drum accents: cymbal/snare energy (percussive part, above 3 kHz) on each beat, against the song's usual beat
+    yp = librosa.effects.percussive(y, margin=3.0)
+    Sp = np.abs(librosa.stft(yp, hop_length=HOP))
+    hi = Sp[librosa.fft_frequencies(sr=sr) > 3000].sum(0)
+    ht = librosa.frames_to_time(np.arange(len(hi)), sr=sr, hop_length=HOP)
+    acc = []
+    for k in range(len(beats)):
+        a = beats[k]; b = beats[k + 1] if k + 1 < len(beats) else a + period
+        m = (ht >= a - .03) & (ht < b - .03)
+        acc.append(float(hi[m].mean()) if m.any() else 0.0)
+    acc = np.array(acc)
+    ref = float(np.median(acc[acc > 0])) if (acc > 0).any() else 1.0
+    accent = [round(float(x / ref), 2) for x in acc]
+
     res_ms = np.round(np.percentile(res, [50, 90]) * 1000, 1).tolist()
     data = dict(song=os.path.abspath(song), signature=sig, duration=round(dur, 3), bpm=round(60 / period, 2), beat_period=round(period, 4),
                 method=how, grid_error_ms_median_p90=res_ms, downbeat=down,
-                beats=[round(float(b), 4) for b in beats], bars=bars, rises=rises)
+                beats=[round(float(b), 4) for b in beats], bars=bars, rises=rises, accent=accent, version=VERSION)
     json.dump(data, open(out, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
     progress('analyze', 1, 1)
 

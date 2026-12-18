@@ -112,8 +112,13 @@
     s.src = file; s.fx = fx; s.fy = fy;
     delete s.layout;
     if (kindOf(s) === 'clip') { delete s.kind; delete s.from; }
-    const nx = shots[i + 1];
-    if (nx && nx.trans === 'punch' && nx.src === old) { nx.src = file; nx.fx = fx; nx.fy = fy; }
+    for (const j of chain(i, old)) { shots[j].src = file; shots[j].fx = fx; shots[j].fy = fy; }
+  }
+  /** The push-ins right after scene i that follow its photo (old). */
+  function chain(i: number, old: any): number[] {
+    const r: number[] = [];
+    for (let j = i + 1; j < shots.length && shots[j].trans === 'punch' && shots[j].src === old; j++) r.push(j);
+    return r;
   }
   function setClip(i: number, file: string) {
     const s = shots[i];
@@ -124,8 +129,8 @@
     s.from = Math.max(0, Math.round(((it.duration || len) - len) * 0.3 * 100) / 100);
     s.layout = it.h > it.w ? 'portrait' : 'full';
     delete s.fx; delete s.fy;
-    const nx = shots[i + 1];
-    if (nx && nx.trans === 'punch' && nx.src === old) nx.trans = 'cut';
+    const ch = chain(i, old);
+    if (ch.length) shots.splice(i + 1, ch.length);   // a video has no push-ins: it simply plays on
     if (s.trans === 'punch' || s.trans === 'split') s.trans = 'zoom';
   }
   function focusOf(it?: Item): [number, number] {
@@ -148,16 +153,18 @@
     const pa = pick(A), pb = pick(B);
     change(() => {
       const oldA = A.src, oldB = B.src;
+      const chA = chain(a, oldA), chB = chain(b, oldB);
       for (const k of KEYS) { delete A[k]; delete B[k]; }
       Object.assign(A, pb); Object.assign(B, pa);
-      for (const [s, i, old] of [[A, a, oldA], [B, b, oldB]] as [Shot, number, any][]) {
-        const nx = shots[i + 1];
-        if (nx && nx.trans === 'punch' && nx.src === old) {
-          if (kindOf(s) === 'clip') nx.trans = 'cut';
-          else { nx.src = s.src; nx.fx = s.fx; nx.fy = s.fy; }
+      const drop: number[] = [];
+      for (const [s, ch] of [[A, chA], [B, chB]] as [Shot, number[]][]) {
+        for (const j of ch) {
+          if (kindOf(s) === 'clip') drop.push(j);      // a video has no push-ins: it simply plays on
+          else { shots[j].src = s.src; shots[j].fx = s.fx; shots[j].fy = s.fy; }
         }
         if (kindOf(s) === 'clip' && s.trans === 'punch') s.trans = 'zoom';
       }
+      for (const j of drop.sort((x, y) => y - x)) shots.splice(j, 1);
     });
     return true;
   }

@@ -225,7 +225,7 @@ class Shot:
     def __init__(self, spec, idx, t0):
         self.spec = spec
         self.kind = spec.get('kind', 'photo')
-        self.start = beats[spec['beat']] - t0
+        self.start = float(np.interp(spec['beat'], np.arange(len(beats)), beats)) - t0   # beats may be halves
         self.trans = spec.get('trans', 'cut')
         self.pre, self.post = WIN[self.trans]
         self.month = spec.get('month')
@@ -308,10 +308,11 @@ class Shot:
         z = self.kb['z'][0] + (self.kb['z'][1] - self.kb['z'][0]) * e
         px = self.kb['p'][0] + (self.kb['p'][1] - self.kb['p'][0]) * e
         py = self.kb['q'][0] + (self.kb['q'][1] - self.kb['q'][0]) * e
-        if self.trans in POP and 0 <= lt < .3:
+        soft = self.spec.get('soft')                # a plain cut-in: no pop, no shake
+        if self.trans in POP and not soft and 0 <= lt < .3:
             s0 = POP[self.trans]
             z *= s0 + (1 - s0) * eob(lt / .3)
-        if self.trans in ('flash', 'punch') and 0 <= lt < .3:
+        if self.trans in ('flash', 'punch') and not soft and 0 <= lt < .3:
             amp = 14 if self.trans == 'flash' else 9
             dx += amp * math.exp(-lt / .07) * math.sin(lt * 95)
             dy += amp * .6 * math.exp(-lt / .07) * math.cos(lt * 80)
