@@ -136,9 +136,11 @@ def drop_duplicates(scene, feats, quality):
         dup = False
         for k in kept:
             tk = _time(k)
-            close = t is not None and tk is not None and abs(t - tk) <= DUP_SECONDS
+            gap = abs(t - tk) if t is not None and tk is not None else None
             d = _dist(feats[it['file']], feats[k['file']])
-            if _hamming(it['phash'], k['phash']) <= 18 or (close and d < DUP_DIST) or d < DUP_DIST * .75:
+            if (_hamming(it['phash'], k['phash']) <= 18 or d < DUP_DIST * .75
+                    or (gap is not None and gap <= DUP_SECONDS and d < DUP_DIST)
+                    or (gap is not None and gap <= 10 and d < .55)):      # seconds apart: the same moment
                 dup = True; break
         if not dup:
             kept.append(it)

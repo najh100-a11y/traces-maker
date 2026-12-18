@@ -161,7 +161,7 @@ def choose_trans(pool, recent, rnd):
     return rnd.choice([t for t in opts if recent.count(t) == low])
 
 
-def month_slots(song, m0, m1, has_clip, rnd, dense=0, clip_beats=None):
+def month_slots(song, m0, m1, has_clip, rnd, dense=0, clip_beats=None, clip_frac=None, grid=False):
     """Beat slots for one month: (beat, length, kind).
     dense 0: the approved pace (quiet 2 beats, loud 1-2 beats); used when there are enough photos.
     dense 1: quiet one bar, loud 2 beats.  dense 2: one bar each (few photos for a long song)."""
@@ -171,6 +171,12 @@ def month_slots(song, m0, m1, has_clip, rnd, dense=0, clip_beats=None):
     clip_at = None
     if has_clip and m1 - m0 >= clip_len + 4:
         clip_at = m1 - clip_len - (2 if m1 - m0 >= 12 else 0)
+        if clip_frac is not None:                     # full song: next to its own event, on a bar line, clear of run-ups
+            down = song['downbeat']
+            cands = [b for b in range(m0 + 4, m1 - clip_len + 1) if (b - down) % 4 == 0
+                     and not any(x - 8 <= b + k < x + 2 for x in lifts(song) for k in range(clip_len))]
+            if cands:
+                clip_at = min(cands, key=lambda b: abs(b - (m0 + clip_frac * (m1 - m0))))
     slots, b = [], m0
     while b < m1:
         if b == clip_at:
@@ -185,16 +191,15 @@ def month_slots(song, m0, m1, has_clip, rnd, dense=0, clip_beats=None):
             n = 2
         else:
             n = rnd.choice([1, 1, 2]) if lv == 2 else rnd.choice([1, 2, 2])
+        if grid and n == 2 and (b - song['downbeat']) % 2:
+            n = 1                                     # full song: two-beat photos start on beat 1 or 3
         n = min(n, limit)
         slots.append((b, n, 'photo')); b += n
     return slots
 
 
-# ---------- full song: save photos in quiet parts, spend them where the drums drive ----------
-# beats per new photo for (quiet, middle, loud) bars; denser tiers first, the first one the photos can fill is used
-TIERS = [(2, 2, 1), (4, 2, 2), (4, 4, 2), (8, 4, 2), (8, 4, 4), (16, 4, 4), (16, 8, 4), (16, 8, 8)]
-BUILD = [0, 2, 4, 5, 6, 7]                            # the 8 beats before the song lifts: cuts come faster and faster
-ACCENT = 1.6                                          # a beat with this much more cymbal/snare than usual
+# ---------- full song: the approved pace, plus a run-up of faster cuts before the song lifts ----------
+BUILD = [0, 2, 4, 5, 6, 7, 7.5]                       # new photos in the 8 beats before a lift: faster and faster
 
 
 def lifts(song):
@@ -208,66 +213,49 @@ def lifts(song):
     return sorted(out)
 
 
-def full_slots(song, m0, m1, has_clip, tier, clip_beats=None, clip_frac=None):
-    """Slots (beat, length, kind) for a month of the full-song video. kind: 'photo' (a new photo), 'clip',
-    or 'punch:<zoom>' / 'push:<zoom>' (closer in on the photo before: punch shakes on a drum hit, push is a
-    plain cut-in). Quiet bars hold one photo; middle bars add a cut-in on the strongest drum hit; loud bars
-    step in on every beat; the 8 beats before a lift bring new photos faster and faster, down to half beats."""
-    q, mid, loud = TIERS[tier]
-    acc = song.get('accent') or []
-    accent = lambda k: acc[int(k)] if 0 <= int(k) < len(acc) else 1.0
-    lift = lifts(song)
-    clip_len = 4 if level_at(song, m0) > 0 else 2
-    if clip_beats:
-        clip_len = max(clip_len, clip_beats)
-    clip_at = None
+def full_month_slots(song, m0, m1, has_clip, rnd, supply, clip_beats=None, clip_frac=None):
+    """The approved month pace (on the beat grid), with three changes for the whole song:
+    the clip sits next to its own event (clip_frac); the 8 beats before each lift bring new photos faster and
+    faster (2, 2, 1, 1, 1, then two half beats); and when there are fewer photos than the approved pace needs,
+    neighbouring cuts are joined only where needed (one-beat pairs in middle bars first, then quiet bars,
+    then loud bars), spread over the month, never inside a run-up."""
+    slots = month_slots(song, m0, m1, has_clip, rnd, 0, clip_beats=clip_beats, clip_frac=clip_frac, grid=True)
+    clip = next(((b, n) for b, n, k in slots if k == 'clip'), None)
+    runups = []
+    for L in lifts(song):
+        if not (m0 <= L - 8 and L <= m1):
+            continue
+        if clip and clip[0] < L + 1 and clip[0] + clip[1] > L - 8:
+            continue                                  # the clip plays through here: leave it
+        runups.append(L)
+        keep = [x for x in slots if not (L - 8 <= x[0] < L)]
+        starts = {x[0] for x in keep}
+        add = [(L - 8 + k, 0, 'photo') for k in BUILD]
+        if L < m1 and L not in starts:
+            add.append((L, 0, 'photo'))
+        slots = sorted(keep + add)
+    fix = lambda sl: [(b, (sl[i + 1][0] if i + 1 < len(sl) else m1) - b, k) for i, (b, n, k) in enumerate(sl)]
+    slots = fix(slots)
     down = song['downbeat']
-    if has_clip and m1 - m0 >= clip_len + 4:
-        clip_at = m1 - clip_len - (2 if m1 - m0 >= 12 else 0)
-        if clip_frac is not None:                     # next to its own event: on a bar line, clear of build-ups
-            want = m0 + clip_frac * (m1 - m0)
-            cands = [b for b in range(m0 + 4, m1 - clip_len + 1) if (b - down) % 4 == 0
-                     and not any(x - 8 <= b + k < x + 2 for x in lifts(song) for k in range(clip_len))]
-            if cands:
-                clip_at = min(cands, key=lambda b: abs(b - want))
-    slots, b = [], m0
-    while b < m1:
-        if b == clip_at:
-            slots.append((b, clip_len, 'clip')); b += clip_len; continue
-        stop = min(m1, clip_at if clip_at is not None and b < clip_at else m1)
-        L = next((x for x in lift if x - 8 <= b < x), None)
-        if L is not None and (b != m0 or L - b <= 4):
-            nxt = next((L - 8 + k for k in BUILD if L - 8 + k > b), L)
-            n = min(nxt, stop) - b
-            if nxt == L and n == 1:
-                slots += [(b, .5, 'photo'), (b + .5, .5, 'punch:1.5')]
-            else:
-                slots.append((b, n, 'photo'))
-            b += n; continue
-        lv = level_at(song, b)
-        unit = (q, mid, loud)[lv]
-        if any(x <= b < x + 8 for x in lift):         # the two bars after a lift: step in on every beat
-            lv, unit = 2, min(loud, 4)
-        if b == m0:
-            unit = max(unit, 2)
-        if unit >= 4:                                 # long units start and end on bar lines
-            g = 4 if unit == 4 else 8 if unit == 8 else 16
-            unit = min(unit, g - ((b - down) % g))
-        nxt_lift = next((x - 8 for x in lift if x - 8 > b), 10 ** 6)
-        unit = max(1, min(unit, stop - b, nxt_lift - b))
-        slots.append((b, unit, 'photo'))
-        if lv == 2 and unit >= 2:                     # loud: closer on every beat
-            for k in range(1, int(unit)):
-                z = (1.25, 1.5, 1.75)[(k - 1) % 3]
-                slots.append((b + k, 1, f"{'punch' if accent(b + k) >= ACCENT else 'push'}:{z}"))
-        elif lv == 1 and unit >= 2:                   # middle: one cut-in, on the strongest drum hit if there is one
-            hits = [k for k in range(int(b) + 1, int(b + unit)) if accent(k) >= ACCENT]
-            if hits or unit >= 4:                     # a 2-beat photo with no hit just stays
-                cut = max(hits, key=accent) if hits else b + unit // 2
-                slots.append((cut, b + unit - cut, 'punch:1.6' if hits else 'push:1.35'))
-        b += unit
-    # lengths from the next slot's start
-    return [(s[0], (slots[i + 1][0] if i + 1 < len(slots) else m1) - s[0], s[2]) for i, s in enumerate(slots)]
+    in_run = lambda b: any(L - 8 <= b < L for L in runups)
+    for size, levels in ((1, (1,)), (1, (2,)), (2, (0,)), (2, (1,)), (2, (2,)), (4, (0, 1, 2))):
+        excess = sum(1 for x in slots if x[2] == 'photo') - supply
+        if excess <= 0:
+            break
+        # pairs of neighbouring photo cuts of this size that make one cut on the grid
+        cands = [i for i in range(len(slots) - 1)
+                 if slots[i][2] == slots[i + 1][2] == 'photo' and slots[i][1] == slots[i + 1][1] == size
+                 and (slots[i][0] - down) % (2 * size) == 0 and level_at(song, slots[i][0]) in levels
+                 and not in_run(slots[i][0]) and not in_run(slots[i + 1][0]) and slots[i][0] != m0]
+        pick_ = []
+        for i in cands:                               # no overlapping pairs
+            if not pick_ or i > pick_[-1] + 1:
+                pick_.append(i)
+        if len(pick_) > excess:                       # spread the joins over the month
+            pick_ = [pick_[int(k * len(pick_) / excess)] for k in range(excess)]
+        drop = {i + 1 for i in pick_}
+        slots = fix([x for i, x in enumerate(slots) if i not in drop])
+    return slots
 
 
 def build(work, logo, font, b0, b1, year, seed, title, church, motto, mode='test', ending='', template=None,
@@ -336,8 +324,7 @@ def build(work, logo, font, b0, b1, year, seed, title, church, motto, mode='test
                       texts=[[b0, f'{year}년', 84, WHEAT, 400], [b0 + 2, title, 190, WHITE, 565],
                              [b0 + 4, church, 64, WHEAT, 745]])]
         body0, body1 = b0 + 8, b1 - 4                 # 2 bars of title, 1 bar of ending
-    weight = (lambda c: c ** .75) if full else (lambda c: c)     # full song: big months a little less dominant
-    spans = month_spans(months, [weight(len(photos[m]) + 3 * len(videos[m])) for m in months], body0, body1)
+    spans = month_spans(months, [len(photos[m]) + 3 * len(videos[m]) for m in months], body0, body1)
     recent = []
     for (m, m0, m1) in spans:
         # a bright, sharp clip long enough for a bar; dark clips (night, fireworks) last
@@ -353,7 +340,6 @@ def build(work, logo, font, b0, b1, year, seed, title, church, motto, mode='test
             sound_beats = min(8, int((vid['duration'] - .3) / beat_s) // 2 * 2) or None
         # the quickest pace this month's photos can fill without repeating
         if full:
-            # densest pace this month's photos can fill; quiet bars give way first, builds and loud bars stay quick
             evs = [ev for ev, _ in groups[m]]
             feats = groups[m][0][1] if groups[m] else {}
             # the clip goes right after the photos of its own event
@@ -361,11 +347,9 @@ def build(work, logo, font, b0, b1, year, seed, title, church, motto, mode='test
             n_a = sum(len(sc) for ev in evs[:ei + 1] for sc in ev)
             n_b = sum(len(sc) for ev in evs[ei + 1:] for sc in ev)
             clip_frac = n_a / (n_a + n_b) if n_b and n_a + n_b else None
-            for tier in range(1, len(TIERS)):        # even with photos to spare, quiet bars keep a whole bar
-                slots = full_slots(song, m0, m1, vid is not None, tier, clip_beats=sound_beats, clip_frac=clip_frac)
-                if sum(1 for s in slots if s[2] == 'photo') <= len(photos[m]):
-                    break
-            print(f'month {m}: beats {m0}-{m1}, {len(photos[m])} photos, pace {TIERS[tier]} (quiet/middle/loud beats per photo)')
+            slots = full_month_slots(song, m0, m1, vid is not None, random.Random(seed * 1000 + m * 10),
+                                     len(photos[m]), clip_beats=sound_beats, clip_frac=clip_frac)
+            print(f'month {m}: beats {m0}-{m1}, {len(photos[m])} photos, {sum(1 for x in slots if x[2] == "photo")} used')
         else:
             for dense in (0, 1, 2):
                 slots = month_slots(song, m0, m1, vid is not None, random.Random(seed * 1000 + m * 10 + dense), dense,
@@ -387,18 +371,6 @@ def build(work, logo, font, b0, b1, year, seed, title, church, motto, mode='test
         split_done, punch_done = False, False
         lift_beats = set(lifts(song)) if full else set()
         for si, (beat, n, kind) in enumerate(slots):
-            if kind.startswith(('punch:', 'push:')):
-                # closer in on the photo before (crop and zoom only); after a clip or a split it just keeps going
-                prev = shots[-1]
-                if prev.get('kind', 'photo') != 'photo' or not isinstance(prev.get('src'), str):
-                    continue
-                it = by_file[prev['src']]
-                face = big_face(it) or focus(it)
-                shot = dict(beat=beat, src=prev['src'], month=m, trans='punch', zoom=float(kind.split(':')[1]),
-                            fx=min(max(face[0], .28), .72), fy=min(max(face[1], .28), .72))
-                if kind.startswith('push:'):
-                    shot['soft'] = True                   # a plain cut-in: no shake
-                shots.append(shot); continue
             if kind == 'clip':
                 need_s = song['beats'][min(beat + n, len(song['beats']) - 1)] - song['beats'][beat] + .4
                 start = round(max(0.0, vid['duration'] - need_s) * .35, 2)
@@ -415,10 +387,7 @@ def build(work, logo, font, b0, b1, year, seed, title, church, motto, mode='test
                 prev = next((x for x in reversed(shots) if x.get('month') == m and x.get('kind', 'photo') == 'photo'
                              and isinstance(x.get('src'), str)), {})
                 if full and prev:
-                    it = by_file[prev['src']]; fx, fy = focus(it)   # full song: a cut-in, not a repeat
-                    shots.append(dict(beat=beat, src=prev['src'], month=m, trans='punch', zoom=1.3, soft=True,
-                                      fx=min(max(fx, .28), .72), fy=min(max(fy, .28), .72)))
-                    continue
+                    continue                          # full song: the photo before simply stays longer
                 queue = list(photos[m])               # go round the month again
             first = si == 0
             if first and shots and shots[-1].get('kind') in ('title', 'cover'):
@@ -446,7 +415,7 @@ def build(work, logo, font, b0, b1, year, seed, title, church, motto, mode='test
             shot = dict(beat=beat, src=it['file'], month=m, trans=tr, fx=fx, fy=fy)
             # in loud bars a two-beat face photo becomes a pop, then a punch-in on the face
             face = big_face(it)
-            if face and not full and not punch_done and n == 2 and not first and level_at(song, beat) > 0:
+            if face and not punch_done and n == 2 and not first and level_at(song, beat) > 0:
                 shot['trans'] = 'pop'
                 shots.append(shot)
                 shots.append(dict(beat=beat + 1, src=it['file'], month=m, trans='punch', zoom=1.7,
