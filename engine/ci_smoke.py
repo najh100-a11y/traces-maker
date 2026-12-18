@@ -47,7 +47,7 @@ def make_material(base):
         for k in range(n):
             w, h = (1200, 1600) if k % 5 == 0 else (2400, 1600)        # some portrait photos
             photo(os.path.join(d, f'KakaoTalk_2026{m:02d}{k + 1:02d}_1200{k:02d}.jpg'), w, h, m * 100 + k)
-    subprocess.run([FFMPEG, '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30:duration=8',
+    subprocess.run([FFMPEG, '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30:duration=8,noise=alls=60:allf=t',
                     '-f', 'lavfi', '-i', 'sine=frequency=440:duration=8', '-shortest', '-c:v', 'libx264',
                     '-pix_fmt', 'yuv420p', '-c:a', 'aac', os.path.join(photos, '1월', '영상_20260115.mp4')], check=True)
     # 110 BPM song: 30 s quiet clicks, then 50 s loud clicks with a bass note on every bar

@@ -19,6 +19,7 @@ import cv2
 import scenes
 from tools import imread, imwrite
 import templates
+import grouping
 
 WHEAT = [235, 207, 150]
 WHITE = [255, 255, 255]
@@ -207,7 +208,7 @@ def lifts(song):
     return sorted(out)
 
 
-def full_slots(song, m0, m1, has_clip, tier, clip_beats=None):
+def full_slots(song, m0, m1, has_clip, tier, clip_beats=None, clip_frac=None):
     """Slots (beat, length, kind) for a month of the full-song video. kind: 'photo' (a new photo), 'clip',
     or 'punch:<zoom>' / 'push:<zoom>' (closer in on the photo before: punch shakes on a drum hit, push is a
     plain cut-in). Quiet bars hold one photo; middle bars add a cut-in on the strongest drum hit; loud bars
@@ -220,9 +221,15 @@ def full_slots(song, m0, m1, has_clip, tier, clip_beats=None):
     if clip_beats:
         clip_len = max(clip_len, clip_beats)
     clip_at = None
+    down = song['downbeat']
     if has_clip and m1 - m0 >= clip_len + 4:
         clip_at = m1 - clip_len - (2 if m1 - m0 >= 12 else 0)
-    down = song['downbeat']
+        if clip_frac is not None:                     # next to its own event: on a bar line, clear of build-ups
+            want = m0 + clip_frac * (m1 - m0)
+            cands = [b for b in range(m0 + 4, m1 - clip_len + 1) if (b - down) % 4 == 0
+                     and not any(x - 8 <= b + k < x + 2 for x in lifts(song) for k in range(clip_len))]
+            if cands:
+                clip_at = min(cands, key=lambda b: abs(b - want))
     slots, b = [], m0
     while b < m1:
         if b == clip_at:
@@ -275,8 +282,17 @@ def build(work, logo, font, b0, b1, year, seed, title, church, motto, mode='test
     badge = make_badge(logo, os.path.abspath(os.path.join(work, 'logo_badge.png')))
     full = mode == 'full'
     cover = pick_cover(items) if full else None
-    photos = {m: dedupe([i for i in items if i['month'] == m and i['kind'] == 'photo' and i is not cover])
-              for m in months}
+    if full:
+        # events and scenes (same kind of moment together), near-duplicates gone
+        groups = {}
+        for m in months:
+            groups[m], _f = grouping.month_groups(work, [i for i in items if i['month'] == m and i['kind'] == 'photo'
+                                                        and i is not cover], quality)
+            groups[m] = [(ev, _f) for ev in groups[m]]
+        photos = {m: [x for ev, _ in groups[m] for sc in ev for x in sc] for m in months}
+    else:
+        photos = {m: dedupe([i for i in items if i['month'] == m and i['kind'] == 'photo' and i is not cover])
+                  for m in months}
     videos = {m: [i for i in items if i['month'] == m and i['kind'] == 'video'] for m in months}
     by_file = {i['file']: i for i in items}
 
@@ -320,11 +336,15 @@ def build(work, logo, font, b0, b1, year, seed, title, church, motto, mode='test
                       texts=[[b0, f'{year}년', 84, WHEAT, 400], [b0 + 2, title, 190, WHITE, 565],
                              [b0 + 4, church, 64, WHEAT, 745]])]
         body0, body1 = b0 + 8, b1 - 4                 # 2 bars of title, 1 bar of ending
-    spans = month_spans(months, [len(photos[m]) + 3 * len(videos[m]) for m in months], body0, body1)
+    weight = (lambda c: c ** .75) if full else (lambda c: c)     # full song: big months a little less dominant
+    spans = month_spans(months, [weight(len(photos[m]) + 3 * len(videos[m])) for m in months], body0, body1)
     recent = []
     for (m, m0, m1) in spans:
         # a bright, sharp clip long enough for a bar; dark clips (night, fireworks) last
-        vid = max(videos[m], key=lambda v: min(v['duration'], 4) / 4 + min(v['bright'], 110) / 110
+        cand = videos[m]
+        if full:                                      # no people and little detail (sky, floor): leave it out
+            cand = [v for v in cand if (v['faces'] or v['sharp'] >= 300) and v['bright'] >= 50]
+        vid = max(cand, key=lambda v: min(v['duration'], 4) / 4 + min(v['bright'], 110) / 110
                   + min(v['sharp'], 400) / 800 + (.3 if v['faces'] else 0) - (1 if v['bright'] < 50 else 0),
                   default=None)
         sound_beats = None
@@ -334,8 +354,15 @@ def build(work, logo, font, b0, b1, year, seed, title, church, motto, mode='test
         # the quickest pace this month's photos can fill without repeating
         if full:
             # densest pace this month's photos can fill; quiet bars give way first, builds and loud bars stay quick
+            evs = [ev for ev, _ in groups[m]]
+            feats = groups[m][0][1] if groups[m] else {}
+            # the clip goes right after the photos of its own event
+            ei = grouping.event_of(evs, vid) if vid is not None and evs else len(evs) - 1
+            n_a = sum(len(sc) for ev in evs[:ei + 1] for sc in ev)
+            n_b = sum(len(sc) for ev in evs[ei + 1:] for sc in ev)
+            clip_frac = n_a / (n_a + n_b) if n_b and n_a + n_b else None
             for tier in range(1, len(TIERS)):        # even with photos to spare, quiet bars keep a whole bar
-                slots = full_slots(song, m0, m1, vid is not None, tier, clip_beats=sound_beats)
+                slots = full_slots(song, m0, m1, vid is not None, tier, clip_beats=sound_beats, clip_frac=clip_frac)
                 if sum(1 for s in slots if s[2] == 'photo') <= len(photos[m]):
                     break
             print(f'month {m}: beats {m0}-{m1}, {len(photos[m])} photos, pace {TIERS[tier]} (quiet/middle/loud beats per photo)')
@@ -346,7 +373,16 @@ def build(work, logo, font, b0, b1, year, seed, title, church, motto, mode='test
                 if sum(1 for s in slots if s[2] == 'photo') <= len(photos[m]):
                     break
         need = sum(1 for s in slots if s[2] == 'photo') + 2
-        queue = pick(photos[m], need)
+        if full:
+            # as many photos as the music asks for, scene by scene; those of the clip's event come before it
+            ci = next((k for k, s_ in enumerate(slots) if s_[2] == 'clip'), len(slots))
+            k_a = sum(1 for s_ in slots[:ci] if s_[2] == 'photo')
+            if clip_frac is None:
+                k_a = need
+            k_a = min(k_a, n_a); k_b = min(need - k_a, n_b); k_a = min(need - k_b, n_a)
+            queue = grouping.select(evs[:ei + 1], feats, k_a, quality) + grouping.select(evs[ei + 1:], feats, k_b, quality)
+        else:
+            queue = pick(photos[m], need)
         loud_start = level_at(song, m0) > 0 and len(shots) > 1
         split_done, punch_done = False, False
         lift_beats = set(lifts(song)) if full else set()
