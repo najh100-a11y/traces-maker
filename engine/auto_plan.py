@@ -255,8 +255,9 @@ def full_slots(song, m0, m1, has_clip, tier, clip_beats=None):
                 slots.append((b + k, 1, f"{'punch' if accent(b + k) >= ACCENT else 'push'}:{z}"))
         elif lv == 1 and unit >= 2:                   # middle: one cut-in, on the strongest drum hit if there is one
             hits = [k for k in range(int(b) + 1, int(b + unit)) if accent(k) >= ACCENT]
-            cut = max(hits, key=accent) if hits else b + unit // 2
-            slots.append((cut, b + unit - cut, 'punch:1.6' if hits else 'push:1.35'))
+            if hits or unit >= 4:                     # a 2-beat photo with no hit just stays
+                cut = max(hits, key=accent) if hits else b + unit // 2
+                slots.append((cut, b + unit - cut, 'punch:1.6' if hits else 'push:1.35'))
         b += unit
     # lengths from the next slot's start
     return [(s[0], (slots[i + 1][0] if i + 1 < len(slots) else m1) - s[0], s[2]) for i, s in enumerate(slots)]
@@ -333,7 +334,7 @@ def build(work, logo, font, b0, b1, year, seed, title, church, motto, mode='test
         # the quickest pace this month's photos can fill without repeating
         if full:
             # densest pace this month's photos can fill; quiet bars give way first, builds and loud bars stay quick
-            for tier in range(len(TIERS)):
+            for tier in range(1, len(TIERS)):        # even with photos to spare, quiet bars keep a whole bar
                 slots = full_slots(song, m0, m1, vid is not None, tier, clip_beats=sound_beats)
                 if sum(1 for s in slots if s[2] == 'photo') <= len(photos[m]):
                     break
