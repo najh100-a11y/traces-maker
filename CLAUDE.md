@@ -129,3 +129,12 @@ Claude 채팅에서 만든 시험 엔진이 `engine/` 폴더에 있다. `montage
 - 윈도 대비 엔진 변경: OpenCV는 윈도에서 한글 경로를 못 열어서 사진은 `tools.imread/imwrite`(numpy 경유), 영상은 ffmpeg로 읽는다(`VideoReader`, `video_frame`, `video_info`). 얼굴 찾기 파일은 메모리에서 읽고(`face_detector`), 서체는 바이트로 읽어 쓴다. 모든 json·글자 파일은 UTF-8로 열고, cli.py가 출력도 UTF-8로 맞춘다. 영상 클립 화면은 예전보다 한 프레임(1/30초) 이르게 나오는 것 말고는 결과가 같다.
 - ffmpeg 6.0(앱에 든 것)에서 `-shortest`가 짧은 구간의 소리를 버리는 문제가 있어 빼고, 미리보기 축소도 filter_complex 안에서 한다.
 - 앱: 엔진을 창 없이 띄우고(windowsHide), 멈추기는 윈도에서 taskkill /T로 ffmpeg까지 끈다. 엔진에 PYTHONUTF8=1을 넘긴다. 화면의 파일 주소는 윈도 드라이브 경로(C:\...)도 처리한다. 빌드 스크립트는 `engine/build_engine.py`(맥·윈도 공용)와 `app/scripts/copy-renderer.js`, `npm run dist:win`.
+
+## Claude가 사진 고르기 (2026-12-18)
+
+- 사용자가 구독으로 쓰는 방법을 골랐다: 앱에 Claude API를 붙이지 않고, 해마다 이 Claude Code 창에서 "올해 사진 골라 줘"라고 하면 Claude가 고른다. 구독 로그인은 다른 프로그램(앱)이 빌려 쓸 수 없다.
+- 순서: 앱으로 한 번 영상을 만들어 작업 폴더(`~/Library/Application Support/TracesMaker/work/<해시>/`)에 `media.json`, `thumbs/`, `plan_full.json`이 생기게 한다 → `thumbs`로 달마다 번호 붙은 모아 보기 그림을 만들어 한 장씩 본다 → 프로그램 계획의 박자·전환은 그대로 두고 사진만 바꾼다(표지, 뺄 사진, 넣을 사진, 짧은 영상의 장면별 사진) → 원래 계획은 `plan_full_auto_backup.json`으로 남기고 새 계획을 `plan_full.json`/`plan_test.json`(`edited: true`)으로 넣는다 → 사용자가 손보기 화면에서 확인한다.
+- 고르는 기준: 웃는 얼굴과 움직이는 순간, 행사를 대표하는 장면을 먼저 쓴다. 사람이 안 나오는 사진(음식·바닥·나뭇잎), 앞사람 뒤통수나 찍는 사람 등에 가린 사진, 거의 같은 사진, 하늘만 나오는 영상은 뺀다. 음식 사진은 행사마다 한 장까지. 같은 사진을 두 번 쓰기보다 그 달의 영상을 먼저 쓴다. 두 장 나누기에 든 사진은 다른 자리에 또 넣지 않는다.
+- 표지는 내용과 함께 해상도를 본다. 메신저로 받은 사진(가로 960점)은 화면을 가득 채우면 흐리다. 시험 자료에서는 5월 숲속 단체사진(m05_p051)을 썼고, 제목 판이 앞줄 얼굴을 가리지 않게 fy를 0.55로 두었다.
+- 프로그램의 얼굴 찾기(OpenCV)는 옆얼굴·모자 쓴 얼굴·크게 웃는 얼굴을 자주 놓친다. 얼굴 당기기 장면과 크게 보이는 사진은 Claude가 눈으로 보고 fx, fy를 정한다.
+- 시험 결과(시험 자료): 비교 화면 `output/compare/photo_pick_compare.html`, 영상 `output/compare/test_side_by_side.mp4`(왼쪽 프로그램, 오른쪽 Claude), `output/compare/full_claude.mp4`. 교인 사진이 들어 있으므로 공개하지 않는다.
