@@ -237,7 +237,7 @@ function autoRange(): [number, number] {
 const snap = (t: number) => music!.bar_times.reduce((a, b) => (Math.abs(b - t) < Math.abs(a - t) ? b : a));
 
 function drawStrip() {
-  const cv = $<HTMLCanvasElement>('strip');
+  const cv = $<HTMLCanvasElement>('music-strip');
   const w = cv.clientWidth, h = cv.clientHeight, dpr = window.devicePixelRatio || 1;
   cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
   const g = cv.getContext('2d')!;
@@ -311,7 +311,7 @@ function showMusic() {
 }
 
 function initMusic() {
-  const cv = $<HTMLCanvasElement>('strip');
+  const cv = $<HTMLCanvasElement>('music-strip');
   let drag: 'start' | 'end' | null = null;
   const tAt = (e: PointerEvent) => ((e.clientX - cv.getBoundingClientRect().left) / cv.clientWidth) * (music ? music.duration : 1);
   cv.addEventListener('pointerdown', (e) => {
