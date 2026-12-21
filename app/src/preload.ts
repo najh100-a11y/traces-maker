@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('api', {
   pickFolder: (title: string) => ipcRenderer.invoke('pick:folder', title),
   pickFile: (title: string, kind: string) => ipcRenderer.invoke('pick:file', title, kind),
   scan: (dir: string) => ipcRenderer.invoke('scan', dir),
+  musicInfo: (song: string) => ipcRenderer.invoke('music:info', song),
   make: (s: unknown) => ipcRenderer.invoke('make', s),
   cancel: () => ipcRenderer.invoke('cancel'),
   reveal: (p: string) => ipcRenderer.invoke('reveal', p),

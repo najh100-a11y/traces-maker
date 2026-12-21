@@ -550,7 +550,7 @@ def run(plan_path, out_path, stills=(), start=None, end=None, preview=False):
     F0, N = int(round(ta * FPS)), int(tb * FPS)
     fo = beats[plan.get('fade_beat', b1 - 2)] - T0
     if F0 == 0 and tb >= D:
-        af = f'afade=t=in:d=0.25,afade=t=out:st={fo:.3f}:d={D - fo:.3f}'
+        af = f'afade=t=in:d={plan.get("fade_in", .25):.3f},afade=t=out:st={fo:.3f}:d={D - fo:.3f}'
     else:
         af = f'afade=t=in:d=0.1,afade=t=out:st={max(0, tb - ta - .3):.3f}:d=0.3'
     # clips whose own sound is on: the music goes down while they play

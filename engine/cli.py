@@ -2,7 +2,9 @@
 
   montage-engine prepare <photo_folder> <work_folder>
   montage-engine analyze <song.mp3> <work_folder>/song.json
-  montage-engine plan    <work_folder> <plan.json> --logo L --font F [--from-beat B --to-beat B ...]
+  montage-engine music   <song.mp3> <folder>     (song.json + music.json for the app's music panel)
+  montage-engine plan    <work_folder> <plan.json> --logo L --font F [--test | --full [--music-range LO-HI |
+                         --music-start S --music-end S]] ...
   montage-engine render  <plan.json> <out.mp4> [still_times] [--from S --to S] [--preview]
   montage-engine make    <photo_folder> <song.mp3> <work_folder> <out.mp4> --logo L --font F [...]
                          (all four steps in a row)
@@ -34,6 +36,27 @@ def main(argv):
         import prepare_media; prepare_media.main(*rest[:2]); return 0
     if cmd == 'analyze':
         import analyze_song; analyze_song.main(*rest[:2]); return 0
+    if cmd == 'music':
+        # for the app's music panel: analyse the song (cached) and write music.json next to song.json
+        import json, analyze_song, auto_plan
+        song, out_dir = rest[0], rest[1]
+        os.makedirs(out_dir, exist_ok=True)
+        sj = os.path.join(out_dir, 'song.json')
+        analyze_song.main(song, sj)
+        s = json.load(open(sj, encoding='utf-8'))
+        B = s['beats']
+        period = (B[-1] - B[0]) / (len(B) - 1)
+        info = dict(song=song, duration=s['duration'], bpm=s['bpm'],
+                    bars=[[round(B[b['beat']], 3), b['level']] for b in s['bars'] if b['beat'] < len(B)],
+                    bar_times=[round(B[b], 3) for b in auto_plan.bar_beats(s)],
+                    lifts=[round(B[b], 3) for b in auto_plan.lifts(s) if b < len(B)],
+                    fade=round(auto_plan.FADE_BEATS * period + 1.5, 2),
+                    suggest={f'{m}-{m + 1}': [round(B[x], 3) for x in auto_plan.suggest_cut(s, m * 60, (m + 1) * 60)]
+                             for m in (2, 3, 4)},
+                    instrumental=[round(float(x), 2) for x in auto_plan.instrumental(s)])
+        json.dump(info, open(os.path.join(out_dir, 'music.json'), 'w', encoding='utf-8'), ensure_ascii=False)
+        print('music', {k: v for k, v in info['suggest'].items()})
+        return 0
     if cmd == 'plan':
         import auto_plan; sys.argv = ['plan'] + rest; auto_plan.main(); return 0
     if cmd == 'render':

@@ -114,6 +114,17 @@ def main():
     assert os.listdir(os.path.join(work, 'thumbs')), 'no thumbnails'
     run(['render', plan, os.path.join(out, 'preview.mp4'), '', '--from', '10', '--to', '16', '--preview'])
     check_video(os.path.join(out, 'preview.mp4'), 5)
+    # the music panel's song reading, and a full plan cut to a stretch of the song with a fade-out
+    run(['music', song, os.path.join(base, '노래 정보')])
+    info = json.load(open(os.path.join(base, '노래 정보', 'music.json'), encoding='utf-8'))
+    assert info['bars'] and info['bar_times'] and len(info['instrumental']) == len(info['bars']), 'bad music.json'
+    assert {'2-3', '3-4', '4-5'} <= set(info['suggest']), info['suggest']
+    cut = os.path.join(work, 'plan_cut.json')
+    run(['plan', work, cut, *common, '--full', '--music-start', '0', '--music-end', '60'])
+    p = json.load(open(cut, encoding='utf-8'))
+    assert p['fade_beat'] == p['last_beat'] - 12 and p['tail'] == 1.5, (p['fade_beat'], p['last_beat'], p['tail'])
+    assert {'title', 'cover', 'mosaic'} <= {s.get('kind', 'photo') for s in p['shots']}
+    print('ok  music cut: last beat', p['last_beat'])
     print('all engine checks passed in', base)
 
 

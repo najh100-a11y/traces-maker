@@ -72,7 +72,31 @@
         <label class="choice"><input type="radio" name="length" value="test">
           <span><b>30초 시험</b><small>노래가 커지는 대목 앞뒤로 31초. 1분 안에 나옵니다.</small></span></label>
         <label class="choice"><input type="radio" name="length" value="full">
-          <span><b>노래 전체</b><small>로고 인트로와 단체사진 표지로 시작해 사진 아치로 끝납니다. 몇 분 걸립니다.</small></span></label>
+          <span><b>완성 영상</b><small>로고 인트로와 단체사진 표지로 시작해 사진 아치로 끝납니다. 몇 분 걸립니다.</small></span></label>
+      </div>
+      <div id="music-panel" class="music" hidden>
+        <div class="music-head"><b>음악 길이</b><small id="music-note"></small></div>
+        <div class="music-modes">
+          <label class="pill"><input type="radio" name="musicMode" value="whole"><span>노래 전체 <em id="song-len"></em></span></label>
+          <label class="pill"><input type="radio" name="musicMode" value="auto"><span>
+            <select id="musicMinutes">
+              <option value="2">2~3</option><option value="3">3~4</option><option value="4">4~5</option>
+            </select>분, 간주에서 끊기 <em>(알아서 고름)</em></span></label>
+          <label class="pill"><input type="radio" name="musicMode" value="manual"><span>직접 정하기</span></label>
+        </div>
+        <canvas id="strip" height="78"></canvas>
+        <p class="strip-help">막대는 노래의 크기입니다(낮으면 조용, 높으면 큼). 밑의 금색 줄은 노래 없이 반주만 나오는 곳(간주)입니다.
+          진한 부분만 영상에 쓰이고, 끝의 줄무늬 동안 소리가 줄어듭니다.
+          양쪽 끝의 손잡이를 끌면 '직접 정하기'로 바뀌고, 마디 첫 박에 맞춰 붙습니다.</p>
+        <div class="music-info">
+          <span id="range-text"></span>
+          <span class="music-buttons">
+            <button id="play-start" type="button">▶ 시작 부분 듣기</button>
+            <button id="play-end" type="button">▶ 끝 부분 듣기</button>
+            <button id="play-stop" type="button" hidden>■ 멈추기</button>
+          </span>
+        </div>
+        <audio id="song-audio" preload="auto"></audio>
       </div>
       <label class="check"><input type="checkbox" id="clipSound">
         <span><b>영상 소리 켜기</b><small>영상 속 목소리와 소리를 살리고, 그동안 노래를 자동으로 낮춥니다. 소리 나는 영상은 두 마디(약 4초)로 조금 길게 들어갑니다.</small></span></label>

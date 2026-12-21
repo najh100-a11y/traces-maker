@@ -59,6 +59,7 @@ function defaults() {
     year, title: '진숲의 흔적들', church: '진실한숲교회',
     motto: '하나님, 우리, 세상을 향해 진실하게 대답하는 교회', ending: '',
     length: 'test', outDir: path.join(app.getPath('videos'), 'TracesMaker'), template: '', clipSound: false,
+    musicMode: 'whole', musicMinutes: 3, musicStart: 0, musicEnd: 0,
   };
 }
 
@@ -276,6 +277,7 @@ app.whenReady().then(() => {
   ipcMain.handle('scan', (_e, dir: string) => {
     try { return scanFolder(dir); } catch { return []; }
   });
+  ipcMain.handle('music:info', (_e, song: string) => musicInfo(song));
   ipcMain.handle('reveal', (_e, p: string) => shell.showItemInFolder(p));
   ipcMain.handle('open', (_e, p: string) => shell.openPath(p));
   ipcMain.handle('cancel', () => {
@@ -308,7 +310,7 @@ function runEngine(s: any): Promise<{ ok: boolean; out?: string; error?: string 
   const work = workDir(s);
   fs.mkdirSync(work, { recursive: true });
   fs.mkdirSync(s.outDir, { recursive: true });
-  const base = `traces_${s.year}_${s.length === 'full' ? 'full' : 'test'}`;
+  const base = `traces_${s.year}_${s.length === 'full' ? musicTag(s) : 'test'}`;
   const out = freeName(s.outDir, base);
   const plan = planFile(work, s.length);
   current = { work, plan, outDir: s.outDir, base };
@@ -316,6 +318,7 @@ function runEngine(s: any): Promise<{ ok: boolean; out?: string; error?: string 
     '--logo', s.logo, '--font', s.font, '--year', String(s.year),
     '--title', s.title, '--church', s.church, '--motto', s.motto, '--ending', s.ending || '',
     s.length === 'full' ? '--full' : '--test', '--plan-file', plan, ...(s.clipSound ? ['--clip-sound'] : []),
+    ...(s.length === 'full' ? musicArgs(s) : []),
     ...(s.template && fs.existsSync(templateFile(s.template)) ? ['--template', templateFile(s.template)] : [])], out);
 }
 
@@ -357,6 +360,39 @@ function spawnEngine(engineArgs: string[], out: string, quiet = false): Promise<
   });
 }
 
+// ---------- the music: the whole song, about N minutes chosen automatically, or a stretch the user picks ----------
+function musicArgs(s: any): string[] {
+  if (s.musicMode === 'auto') { const m = +s.musicMinutes || 3; return ['--music-range', `${m * 60}-${(m + 1) * 60}`]; }
+  if (s.musicMode === 'manual' && +s.musicEnd > +s.musicStart)
+    return ['--music-start', String(+s.musicStart), '--music-end', String(+s.musicEnd)];
+  return [];
+}
+function musicTag(s: any): string {
+  if (s.musicMode === 'auto') { const m = +s.musicMinutes || 3; return `${m}to${m + 1}min`; }
+  if (s.musicMode === 'manual' && +s.musicEnd > +s.musicStart) return `${Math.round((s.musicEnd - s.musicStart) / 60)}min`;
+  return 'full';
+}
+const songCache = (song: string) => path.join(app.getPath('userData'), 'songs',
+  crypto.createHash('sha1').update(song).digest('hex').slice(0, 12));
+
+async function musicInfo(song: string): Promise<any> {
+  if (!song || !fs.existsSync(song)) return { error: '노래 파일을 찾지 못했습니다.' };
+  const dir = songCache(song);
+  const info = path.join(dir, 'music.json');
+  const fresh = () => {
+    try {   // an older app's music.json lacks the interlude measure: read the song again
+      return fs.statSync(info).mtimeMs > fs.statSync(song).mtimeMs && 'instrumental' in readJson(info);
+    } catch { return false; }
+  };
+  if (!fresh()) {
+    fs.mkdirSync(dir, { recursive: true });
+    try { fs.unlinkSync(info); } catch { /* none yet */ }
+    const r = await spawnEngine(['music', song, dir], info, true);
+    if (!r.ok) return { error: r.error || '노래를 읽지 못했습니다.' };
+  }
+  try { return readJson(info); } catch (e) { return { error: String(e) }; }
+}
+
 // ---------- editing screen ----------
 function readJson(p: string) { return JSON.parse(fs.readFileSync(p, 'utf8')); }
 
@@ -370,7 +406,7 @@ function registerEditor() {
   ipcMain.handle('editor:open', (_e, s) => {
     const work = workDir(s);
     current = { work, plan: planFile(work, s.length), outDir: s.outDir,
-      base: `traces_${s.year}_${s.length === 'full' ? 'full' : 'test'}` };
+      base: `traces_${s.year}_${s.length === 'full' ? musicTag(s) : 'test'}` };
     win!.loadFile(path.join(__dirname, 'renderer', 'editor.html'));
   });
   ipcMain.handle('editor:back', () => win!.loadFile(path.join(__dirname, 'renderer', 'index.html')));

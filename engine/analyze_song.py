@@ -14,7 +14,7 @@ import os
 
 SR = 22050
 HOP = 256                                             # ~12 ms steps for beat times
-VERSION = 2                                           # bump when the analysis gains new fields
+VERSION = 3                                           # bump when the analysis gains new fields
 
 
 def constant_grid(beat_t, dur):
@@ -30,6 +30,26 @@ def constant_grid(beat_t, dur):
     phase = c % p
     grid = np.arange(phase, dur, p)
     return grid, p, np.abs(res[keep])
+
+
+def vocal_by_bar(y, sr, beats, bars):
+    hop, nfft = 1024, 2048
+    S = np.abs(librosa.stft(y, n_fft=nfft, hop_length=hop))
+    lm = librosa.power_to_db(librosa.feature.melspectrogram(S=S ** 2, sr=sr, n_mels=96))
+    rec = librosa.segment.recurrence_matrix(lm, mode='affinity', metric='cosine', width=int(2 * sr / hop),
+                                            sparse=True, k=25)
+    bg = np.minimum(S, librosa.decompose.nn_filter(S, rec=rec, aggregate=np.median))
+    V = librosa.util.softmask(S - bg, 2 * bg, power=2) * S
+    f = librosa.fft_frequencies(sr=sr, n_fft=nfft)
+    band = (f > 250) & (f < 3500)
+    ratio = (V[band] ** 2).sum(0) / ((S[band] ** 2).sum(0) + 1e-9)
+    t = librosa.frames_to_time(np.arange(len(ratio)), sr=sr, hop_length=hop)
+    out = []
+    for b in bars:
+        a, e = beats[b['beat']], beats[min(b['beat'] + 4, len(beats) - 1)]
+        m = (t >= a) & (t < e)
+        out.append(round(float(ratio[m].mean()), 3) if m.any() else 0.0)
+    return out
 
 
 def main(song, out):
@@ -110,10 +130,15 @@ def main(song, out):
     ref = float(np.median(acc[acc > 0])) if (acc > 0).any() else 1.0
     accent = [round(float(x / ref), 2) for x in acc]
 
+    # singing per bar (0..1): the part of the voice band that does not repeat like the backing does
+    # (nearest-neighbour filtering, as in librosa's vocal separation); low = instrumental (intro, interlude)
+    vocal = vocal_by_bar(y, sr, beats, bars)
+
     res_ms = np.round(np.percentile(res, [50, 90]) * 1000, 1).tolist()
     data = dict(song=os.path.abspath(song), signature=sig, duration=round(dur, 3), bpm=round(60 / period, 2), beat_period=round(period, 4),
                 method=how, grid_error_ms_median_p90=res_ms, downbeat=down,
-                beats=[round(float(b), 4) for b in beats], bars=bars, rises=rises, accent=accent, version=VERSION)
+                beats=[round(float(b), 4) for b in beats], bars=bars, rises=rises, accent=accent, vocal=vocal,
+                version=VERSION)
     json.dump(data, open(out, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
     progress('analyze', 1, 1)
 

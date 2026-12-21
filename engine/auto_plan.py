@@ -258,8 +258,66 @@ def full_month_slots(song, m0, m1, has_clip, rnd, supply, clip_beats=None, clip_
     return slots
 
 
+# ---------- the music: the whole song, or a stretch of it that fades out ----------
+FADE_BEATS = 12                                       # a song cut short fades out over its last three bars
+
+
+def bar_beats(song):
+    """Beats that start a bar (on the downbeat grid)."""
+    d = song['downbeat']
+    return [b for b in range(d, len(song['beats'])) if (b - d) % 4 == 0]
+
+
+def snap_bar(song, t):
+    """The bar start nearest to t seconds."""
+    B = song['beats']
+    return min(bar_beats(song), key=lambda b: abs(B[b] - t))
+
+
+def instrumental(song):
+    """Per bar, how sure we are that nobody sings (0..1), from the analysis' voice measure."""
+    v = np.array(song.get('vocal') or [], float)
+    if not len(v):
+        return np.zeros(len(song['bars']))
+    ref = float(np.median(v))
+    return np.clip((ref * 1.05 - v) / (ref * .55), 0, 1)
+
+
+def suggest_cut(song, lo=180.0, hi=240.0):
+    """A stretch between lo and hi seconds long: from the start of the song (the logo lands on its first beat)
+    to a bar where the fade-out falls on an interlude (no singing) and the song steps down into a new part,
+    so it ends like the song itself pauses there. Returns (first_beat, last_beat)."""
+    B, bars = song['beats'], song['bars']
+    last = max(i for i, t in enumerate(B) if t <= song['duration'] - 1.0)
+    if B[last] <= hi:
+        return 0, last
+    lv = {b['beat']: b['level'] for b in bars}
+    inst = {b['beat']: x for b, x in zip(bars, instrumental(song))}
+    db = {b['beat']: b['db'] for b in bars}
+    lift = set(lifts(song))
+    d = song['downbeat']
+    mean = lambda f, ks: float(np.mean([f.get(k, 0) for k in ks]))
+    best, bs = None, -1e9
+    for e in bar_beats(song):
+        if not (lo <= B[e] <= hi) or e > last:
+            continue
+        before, after = [e - 4 * k for k in (1, 2)], [e + 4 * k for k in (0, 1)]
+        fade = [e - 4 * k for k in (1, 2, 3)]          # the bars the fade-out covers
+        sc = 2.0 * mean(inst, fade)                    # fade over an interlude, not over someone singing
+        if mean(lv, before) > mean(lv, after) or mean(db, before) - mean(db, after) > 3:
+            sc += 1.0                                  # the song steps down into a new part here
+        if e in lift:
+            sc += .3
+        if (e - d) % 16 == 0:
+            sc += .3
+        sc -= abs(B[e] - (lo + hi) / 2) / (hi - lo) * .6   # a little toward the middle of the range
+        if sc > bs:
+            best, bs = e, sc
+    return 0, best if best is not None else snap_bar(song, (lo + hi) / 2)
+
+
 def build(work, logo, font, b0, b1, year, seed, title, church, motto, mode='test', ending='', template=None,
-          clip_sound=False):
+          clip_sound=False, cut=False):
     rnd = random.Random(seed)
     media = json.load(open(os.path.join(work, 'media.json'), encoding='utf-8'))
     song = json.load(open(os.path.join(work, 'song.json'), encoding='utf-8'))
@@ -311,7 +369,8 @@ def build(work, logo, font, b0, b1, year, seed, title, church, motto, mode='test
         if endt.get('on', True):
             # ending: every photo pops into the arch, one per sixteenth note
             allp = dedupe([i for i in items if i['kind'] == 'photo'])
-            n_cells = len(scenes.arch_layout(min(160, max(40, len(allp))))[1])
+            cap = int(min(160, max(40, (b1 - b0) // 4)))   # a shorter video gets a smaller arch
+            n_cells = len(scenes.arch_layout(min(cap, max(40, len(allp))))[1])
             tiles = pick(allp, n_cells) if len(allp) >= n_cells else [allp[k % len(allp)] for k in range(n_cells)]
             fill_beats = math.ceil(n_cells / 4)
             end0 = b1 - fill_beats - after
@@ -439,8 +498,10 @@ def build(work, logo, font, b0, b1, year, seed, title, church, motto, mode='test
     song_audio = song['song']
     return dict(song=os.path.abspath(os.path.join(work, 'song.json')), audio=os.path.abspath(song_audio),
                 media_dir=os.path.abspath(os.path.join(work, 'media')), assets_dir=os.path.abspath(work),
-                font=os.path.abspath(font), year=year, first_beat=b0, last_beat=b1, fade_beat=b1 - 3,
-                tail=.9, preroll=round(min(1.0, song['beats'][b0]), 3) if full else 0.0, mode=mode,
+                font=os.path.abspath(font), year=year, first_beat=b0, last_beat=b1,
+                fade_beat=b1 - (FADE_BEATS if cut else 3), tail=.9 if not cut else 1.5,
+                preroll=round(min(1.0, song['beats'][b0]), 3) if full else 0.0, mode=mode,
+                **({'fade_in': round(min(1.0, song['beats'][b0]), 3)} if full and b0 > 0 else {}),
                 label_format=tpl.get('label', '{연도}년 {월}월의 흔적들').replace('{연도}', str(year)),
                 template_vals={k: str(v) for k, v in vals.items()}, shots=shots)
 
@@ -459,6 +520,10 @@ def main():
     ap.add_argument('--ending', default='', help='closing words on the last scene (full mode)')
     ap.add_argument('--template', default='', help="scene template JSON ('틀'); built-in default if omitted")
     ap.add_argument('--clip-sound', action='store_true', help="keep the clips' own sound (the music goes down)")
+    ap.add_argument('--music-range', default='',
+                    help="full mode: 'LO-HI' seconds; the song is cut at an interlude in that range and fades out")
+    ap.add_argument('--music-start', type=float, default=None, help='full mode: the music starts here (seconds)')
+    ap.add_argument('--music-end', type=float, default=None, help='full mode: the music fades out by here (seconds)')
     a = ap.parse_args()
     song = json.load(open(os.path.join(a.work, 'song.json'), encoding='utf-8'))
     if a.test:
@@ -466,12 +531,27 @@ def main():
         a.from_beat = max(song['downbeat'], rise - 24)
         a.from_beat -= (a.from_beat - song['downbeat']) % 4
         a.to_beat = min(a.from_beat + 56, len(song['beats']) - 1)
+    cut = False
     if a.full:
-        a.from_beat = 0
-        a.to_beat = max(i for i, t in enumerate(song['beats']) if t <= song['duration'] - 1.0)
+        last = max(i for i, t in enumerate(song['beats']) if t <= song['duration'] - 1.0)
+        a.from_beat, a.to_beat = 0, last
+        if a.music_start is not None or a.music_end is not None:     # the stretch the user chose, on bar lines
+            if a.music_start:
+                a.from_beat = snap_bar(song, a.music_start)
+            if a.music_end is not None and a.music_end < song['duration'] - 1.0:
+                a.to_beat = min(snap_bar(song, a.music_end), last)
+        elif a.music_range:
+            lo, hi = (float(x) for x in a.music_range.split('-'))
+            a.from_beat, a.to_beat = suggest_cut(song, lo, hi)
+        if a.to_beat - a.from_beat < 64:              # at least 16 bars: intro, cover, a month, the ending
+            a.to_beat = min(last, a.from_beat + 64)
+        cut = a.to_beat < last - 4
+        B = song['beats']
+        print(f'music {B[a.from_beat]:.1f}s - {B[a.to_beat]:.1f}s ({B[a.to_beat] - B[a.from_beat]:.0f}s)'
+              f'{", fading out" if cut else ""}')
     plan = build(a.work, a.logo, a.font, a.from_beat, a.to_beat, a.year, a.seed, a.title, a.church, a.motto,
                  mode='full' if a.full else 'test', ending=a.ending, template=a.template or None,
-                 clip_sound=a.clip_sound)
+                 clip_sound=a.clip_sound, cut=cut)
     json.dump(plan, open(a.out, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
     kinds = [s.get('trans') for s in plan['shots']]
     print(f'{len(plan["shots"])} shots; transitions:', ', '.join(f'{k}×{kinds.count(k)}' for k in sorted(set(kinds))))
