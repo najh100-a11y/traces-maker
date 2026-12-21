@@ -149,6 +149,8 @@ def drop_duplicates(scene, feats, quality):
 
 def _diverse(scene, k, feats, quality):
     """k good photos that differ from each other (MMR); in time order."""
+    if k <= 0:
+        return []
     if k >= len(scene):
         return list(scene)
     q = {x['file']: quality(x) for x in scene}
@@ -224,3 +226,47 @@ def event_of(groups, video):
         if d < bd:
             best, bd = i, d
     return best
+
+
+def order_key(groups):
+    """Sort key that puts a month's photos and videos in showing order: events by date, photos of an event in
+    their scene order, a video right after the photos of its event, and a video from a moment with no photos
+    (an event of its own) at its place in time."""
+    pos, ev_of, ev_t, spans = {}, {}, [], []
+    k = 0
+    for i, ev in enumerate(groups):
+        xs = [x for sc in ev for x in sc]
+        for x in xs:
+            pos[x['file']] = k; ev_of[x['file']] = i; k += 1
+        ts = [t for t in (_time(x) for x in xs) if t is not None]
+        spans.append((min(ts), max(ts)) if ts else None)
+    last = None
+    for i, sp in enumerate(spans):                # an event without dates sits just after the one before it
+        t = sp[0] if sp else (last + 1 if last is not None else None)
+        ev_t.append(t)
+        last = t if t is not None else last
+    timed = all(t is not None for t in ev_t)
+    gap = EVENT_GAP_H * 3600
+
+    def key(it):
+        if it['file'] in pos:
+            i = ev_of[it['file']]
+            return (ev_t[i] if timed else i, 0, pos[it['file']])
+        tv = _time(it)
+        if timed and tv is not None:
+            near = [(min(abs(tv - sp[0]), abs(tv - sp[1])) if not (sp[0] <= tv <= sp[1]) else 0, i)
+                    for i, sp in enumerate(spans) if sp]
+            d, i = min(near) if near else (1e18, 0)
+            if d <= gap:
+                return (ev_t[i], 1, tv)
+            return (tv, -1, 0)                     # a moment of its own
+        i = event_of(groups, it) if groups else 0
+        return (ev_t[i] if timed else i, 1, it.get('order', 0))
+    return key
+
+
+def lone_moments(groups, videos):
+    """How many separate moments (2 hours apart) the videos show that no photo of the month shows."""
+    key = order_key(groups)
+    ts = sorted(key(v)[0] for v in videos if key(v)[1] == -1)
+    return sum(1 for a, b in zip([None] + ts, ts) if a is None or b - a > EVENT_GAP_H * 3600)

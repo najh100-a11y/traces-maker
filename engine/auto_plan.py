@@ -133,6 +133,20 @@ def level_at(song, beat):
             lv = b['level']
     return lv
 
+def main_clip(cand):
+    """The month's clip for a whole bar: bright, sharp, long enough, people in it; dark clips last."""
+    return max(cand, key=lambda v: min(v['duration'], 4) / 4 + min(v['bright'], 110) / 110
+               + min(v['sharp'], 400) / 800 + (.3 if v['faces'] else 0) - (1 if v['bright'] < 50 else 0),
+               default=None)
+
+
+def usable_clips(videos, full):
+    """Whole song: no people and little detail (sky, floor) or too dark: leave it out."""
+    if not full:
+        return list(videos)
+    return [v for v in videos if (v['faces'] or v['sharp'] >= 300) and v['bright'] >= 50]
+
+
 def month_spans(months, counts, b0, b1):
     """Share the beats b0..b1 among months in whole bars, more bars for months with more photos."""
     bars = (b1 - b0) // 4
@@ -383,16 +397,28 @@ def build(work, logo, font, b0, b1, year, seed, title, church, motto, mode='test
                       texts=[[b0, f'{year}년', 84, WHEAT, 400], [b0 + 2, title, 190, WHITE, 565],
                              [b0 + 4, church, 64, WHEAT, 745]])]
         body0, body1 = b0 + 8, b1 - 4                 # 2 bars of title, 1 bar of ending
-    spans = month_spans(months, [len(photos[m]) + 3 * len(videos[m]) for m in months], body0, body1)
+    if full:
+        # each month's main clip, and its other clips (look-alikes gone) that can stand in for photos
+        main_vid, extras = {}, {}
+        for m in months:
+            cand = usable_clips(videos[m], True)
+            main_vid[m] = main_clip(cand)
+            rest = [v for v in cand if v is not main_vid[m]]
+            if rest:
+                fv = grouping.features(work, rest)
+                rest = grouping.drop_duplicates(rest, fv, quality)
+            extras[m] = sorted(rest, key=lambda v: v['order'])
+        # beats follow what will be shown: photos, the main clip (a bar, like two photos) and the other clips,
+        # never more of those than the month has photos (a month of videos does not swallow the song)
+        counts = [len(photos[m]) + (2 if main_vid[m] else 0) + min(len(extras[m]), len(photos[m]) + 2)
+                  for m in months]
+    else:
+        counts = [len(photos[m]) + 3 * len(videos[m]) for m in months]
+    spans = month_spans(months, counts, body0, body1)
     recent = []
     for (m, m0, m1) in spans:
         # a bright, sharp clip long enough for a bar; dark clips (night, fireworks) last
-        cand = videos[m]
-        if full:                                      # no people and little detail (sky, floor): leave it out
-            cand = [v for v in cand if (v['faces'] or v['sharp'] >= 300) and v['bright'] >= 50]
-        vid = max(cand, key=lambda v: min(v['duration'], 4) / 4 + min(v['bright'], 110) / 110
-                  + min(v['sharp'], 400) / 800 + (.3 if v['faces'] else 0) - (1 if v['bright'] < 50 else 0),
-                  default=None)
+        vid = main_vid[m] if full else main_clip(usable_clips(videos[m], False))
         sound_beats = None
         if clip_sound and vid is not None and vid.get('audio'):
             beat_s = (song['beats'][-1] - song['beats'][0]) / (len(song['beats']) - 1)
@@ -401,14 +427,34 @@ def build(work, logo, font, b0, b1, year, seed, title, church, motto, mode='test
         if full:
             evs = [ev for ev, _ in groups[m]]
             feats = groups[m][0][1] if groups[m] else {}
-            # the clip goes right after the photos of its own event
-            ei = grouping.event_of(evs, vid) if vid is not None and evs else len(evs) - 1
-            n_a = sum(len(sc) for ev in evs[:ei + 1] for sc in ev)
-            n_b = sum(len(sc) for ev in evs[ei + 1:] for sc in ev)
-            clip_frac = n_a / (n_a + n_b) if n_b and n_a + n_b else None
+            key = grouping.order_key(evs)
+            ext = extras[m]
+            # the main clip goes where it falls among the month's photos and clips (right after its own event)
+            mat = photos[m] + ext
+            kv = key(vid) if vid is not None else None
+            if kv is not None and kv[1] == 1:         # the bar-long clip closes its event, after its other clips
+                kv = (kv[0], 2, kv[2])
+            before = sum(1 for x in mat if kv is not None and key(x) < kv)
+            clip_frac = before / len(mat) if mat and before < len(mat) else None
             slots = full_month_slots(song, m0, m1, vid is not None, random.Random(seed * 1000 + m * 10),
-                                     len(photos[m]), clip_beats=sound_beats, clip_frac=clip_frac)
-            print(f'month {m}: beats {m0}-{m1}, {len(photos[m])} photos, {sum(1 for x in slots if x[2] == "photo")} used')
+                                     len(photos[m]) + len(ext), clip_beats=sound_beats, clip_frac=clip_frac)
+            n_slots = sum(1 for x in slots if x[2] == 'photo')
+            ci = next((k for k, s_ in enumerate(slots) if s_[2] == 'clip'), len(slots))
+            side_slots = [sum(1 for s_ in slots[:ci] if s_[2] == 'photo'), sum(1 for s_ in slots[ci:] if s_[2] == 'photo')]
+            if kv is None:
+                side_slots = [n_slots, 0]
+            before_main = (lambda x: kv is None or key(x) < kv)
+            pools = [([x for x in photos[m] if before_main(x)], [v for v in ext if before_main(v)]),
+                     ([x for x in photos[m] if not before_main(x)], [v for v in ext if not before_main(v)])]
+            # photos first; the other clips stand in where photos run short, and a moment shown only on video
+            # still gets its clips
+            ext_used, n_photo = [], []
+            for (ph, ex), k in zip(pools, side_slots):
+                n_ext = min(len(ex), max(k - len(ph), grouping.lone_moments(evs, ex) if ex else 0), max(k, 0))
+                ext_used += [ex[int(j * len(ex) / n_ext)] for j in range(n_ext)] if n_ext else []
+                n_photo.append(max(0, k - n_ext))
+            print(f'month {m}: beats {m0}-{m1}, {len(photos[m])} photos, {len(ext_used)} short clips, '
+                  f'{n_slots} used')
         else:
             for dense in (0, 1, 2):
                 slots = month_slots(song, m0, m1, vid is not None, random.Random(seed * 1000 + m * 10 + dense), dense,
@@ -417,20 +463,24 @@ def build(work, logo, font, b0, b1, year, seed, title, church, motto, mode='test
                     break
         need = sum(1 for s in slots if s[2] == 'photo') + 2
         if full:
-            # as many photos as the music asks for, scene by scene; those of the clip's event come before it
-            ci = next((k for k, s_ in enumerate(slots) if s_[2] == 'clip'), len(slots))
-            k_a = sum(1 for s_ in slots[:ci] if s_[2] == 'photo')
-            if clip_frac is None:
-                k_a = need
-            k_a = min(k_a, n_a); k_b = min(need - k_a, n_b); k_a = min(need - k_b, n_a)
-            queue = grouping.select(evs[:ei + 1], feats, k_a, quality) + grouping.select(evs[ei + 1:], feats, k_b, quality)
+            # as many photos as the music asks for, scene by scene; those before the main clip come before it
+            # (one spare photo a side, for a pair of portraits)
+            evs_a = [ev for ev in evs if before_main(next(x for sc in ev for x in sc))]
+            evs_b = [ev for ev in evs if ev not in evs_a]
+            sel_a = grouping.select(evs_a, feats, n_photo[0] + 1, quality)
+            sel_b = grouping.select(evs_b, feats, n_photo[1] + 1, quality)
+            queue = sorted(sel_a + [v for v in ext_used if before_main(v)], key=key)
+            queue_after = sorted(sel_b + [v for v in ext_used if not before_main(v)], key=key)
         else:
             queue = pick(photos[m], need)
+            queue_after = None
         loud_start = level_at(song, m0) > 0 and len(shots) > 1
         split_done, punch_done = False, False
         lift_beats = set(lifts(song)) if full else set()
         for si, (beat, n, kind) in enumerate(slots):
             if kind == 'clip':
+                if full:                              # what comes after the main clip, after it
+                    queue = queue_after
                 need_s = song['beats'][min(beat + n, len(song['beats']) - 1)] - song['beats'][beat] + .4
                 start = round(max(0.0, vid['duration'] - need_s) * .35, 2)
                 tr = choose_trans(['leak', 'zoom', 'spin'], recent, rnd)
@@ -448,6 +498,8 @@ def build(work, logo, font, b0, b1, year, seed, title, church, motto, mode='test
                 if full and prev:
                     continue                          # full song: the photo before simply stays longer
                 queue = list(photos[m])               # go round the month again
+                if not queue:
+                    continue
             first = si == 0
             if first and shots and shots[-1].get('kind') in ('title', 'cover'):
                 tr = 'zoom'                           # out of the title card
@@ -459,12 +511,27 @@ def build(work, logo, font, b0, b1, year, seed, title, church, motto, mode='test
                 tr = choose_trans(POOL2 if n >= 2 else POOL1, recent, rnd)
             # the flash hit wants a big landscape photo
             if tr == 'flash':
-                j = next((j for j, it in enumerate(queue[:2]) if is_full(it)), 0)
+                j = next((j for j, it in enumerate(queue[:2]) if it['kind'] == 'photo' and is_full(it)), 0)
                 queue.insert(0, queue.pop(j))
+            # half a beat is too short for a clip: the next photo if it is right there, else the shot before stays
+            if queue[0]['kind'] == 'video' and n < 1:
+                if len(queue) > 1 and queue[1]['kind'] == 'photo':
+                    queue.insert(0, queue.pop(1))
+                elif len(shots) > 1:
+                    continue
             it = queue[0]
+            if it['kind'] == 'video':                 # a short clip standing in for a photo (no sound)
+                queue.pop(0)
+                need_s = song['beats'][min(int(beat + max(n, 1)), len(song['beats']) - 1)] - song['beats'][int(beat)] + .4
+                start = round(max(0.0, it['duration'] - need_s) * .35, 2)
+                if tr != 'flash' and not first:
+                    tr = choose_trans(['leak', 'zoom', 'spin', 'whipL', 'whipR'] if n >= 2 else POOL1, recent, rnd)
+                shots.append(dict(beat=beat, kind='clip', src=it['file'], **{'from': start},
+                                  layout='portrait' if is_portrait(it) else 'full', month=m, trans=tr))
+                recent.append(tr); continue
             # two portraits side by side
             if (not first and n >= 2 and not split_done and len(queue) > 1
-                    and is_portrait(it) and is_portrait(queue[1])):
+                    and is_portrait(it) and queue[1]['kind'] == 'photo' and is_portrait(queue[1])):
                 a, b = queue.pop(0), queue.pop(0)
                 shots.append(dict(beat=beat, kind='split', month=m, trans='split',
                                   src=[[a['file'], *focus(a)], [b['file'], *focus(b)]]))
