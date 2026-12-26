@@ -101,6 +101,19 @@ def main():
             print(r.stdout[-3000:]); print(r.stderr[-3000:])
             raise SystemExit(f'engine failed: {args[0]}')
 
+    # several folders for one month, one per event: nothing overwritten, folders in date order and kept apart
+    ev = os.path.join(base, '행사별 폴더')
+    for name, day in (('12월 - 가 나중 행사', 25), ('12월 - 나 먼저 행사', 6)):
+        os.makedirs(os.path.join(ev, name))
+        for k in range(3):
+            photo(os.path.join(ev, name, f'KakaoTalk_202612{day:02d}_12000{k}.jpg'), 1200, 800, day * 10 + k)
+    run(['prepare', ev, os.path.join(base, '행사별 작업')])
+    got = json.load(open(os.path.join(base, '행사별 작업', 'media.json'), encoding='utf-8'))['items']
+    assert [i['file'] for i in got] == [f'm12_p{k:03d}.jpg' for k in range(1, 7)], [i['file'] for i in got]
+    assert len({i['phash'] if isinstance(i['phash'], str) else str(i['phash']) for i in got}) == 6, 'photos overwritten'
+    assert [i['date'][8:10] for i in got] == ['06'] * 3 + ['25'] * 3, [i['date'] for i in got]
+    assert len({i['event'] for i in got[:3]}) == 1 and got[0]['event'] != got[3]['event']
+    print('ok  several folders for one month')
     run(['make', photos, song, work, os.path.join(out, 'test.mp4'), *common, '--test'])
     check_video(os.path.join(out, 'test.mp4'), 25)
     plan = os.path.join(work, 'plan_full.json')

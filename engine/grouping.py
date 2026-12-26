@@ -66,6 +66,9 @@ def _hamming(a, b):
 
 def events(items, feats):
     """Lists of items, one per event, in date order."""
+    names = list(dict.fromkeys(i.get('event') for i in sorted(items, key=lambda x: x['order'])))
+    if len(names) > 1:                              # folders named by event: never mixed with each other
+        return [g for n in names for g in events([i for i in items if i.get('event') == n], feats)]
     timed = sorted([i for i in items if _time(i) is not None], key=_time)
     groups, last = [], None
     for it in timed:

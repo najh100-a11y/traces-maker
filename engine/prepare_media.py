@@ -9,7 +9,7 @@ For each month folder ("1월", "01", "Jan", "January" ...) it
   - measures size, sharpness, faces and a small fingerprint for spotting near-duplicates,
 and saves the list to <work_folder>/media.json in shooting order.
 """
-import cv2, numpy as np, json, os, re, subprocess, sys, datetime as dt
+import cv2, numpy as np, json, os, re, subprocess, sys, unicodedata, datetime as dt
 from PIL import Image, ImageOps
 from tools import FFMPEG, progress, imread, imwrite, video_info, video_frame, face_detector
 
@@ -159,6 +159,18 @@ def list_files(src, folder):
                   if os.path.splitext(f)[1].lower() in PHOTO_EXT | VIDEO_EXT and not f.startswith('.'))
 
 
+def folder_when(month, folder, rows):
+    """Where a folder falls inside its month when a month has several (one per event): the middle of its trusted
+    dates, else what its name says ('5월 초', '7월 말'), else the middle of the month."""
+    ok = sorted(r['date'] for r in rows if r['date_ok'])
+    if ok and len(ok) >= len(rows) / 2:
+        return ok[len(ok) // 2]
+    year = rows[0]['date'].year if rows else 2000
+    name = unicodedata.normalize('NFC', folder)
+    day = 1 if re.search(r'월\s*초', name) else 28 if re.search(r'월\s*말', name) else 15
+    return dt.datetime(year, month, day)
+
+
 def main(src, work):
     out_dir = os.path.join(work, 'media')
     os.makedirs(out_dir, exist_ok=True)
@@ -188,6 +200,7 @@ def main(src, work):
             os.remove(os.path.join(d, name))
     total, done = len(sig), 0
     progress('prepare', 0, total)
+    ready, n_tmp = {}, 0                               # month -> [(folder, its rows in order, dates trusted?)]
     for month, folder in months:
         files = list_files(src, folder)
         rows = []
@@ -212,9 +225,10 @@ def main(src, work):
                 date, source = dt.datetime.fromtimestamp(os.path.getmtime(path)), 'file'
             rows.append(dict(kind=kind, month=month, src=os.path.join(folder, f), date=date,
                              date_source=source, **meta))
+            n_tmp += 1
             os.replace(os.path.join(out_dir, '_tmp.jpg' if kind == 'photo' else '_tmp.mp4'),
-                       os.path.join(out_dir, f'_{len(rows):04d}' + ('.jpg' if kind == 'photo' else '.mp4')))
-            rows[-1]['_tmp'] = f'_{len(rows):04d}'
+                       os.path.join(out_dir, f'_{n_tmp:04d}' + ('.jpg' if kind == 'photo' else '.mp4')))
+            rows[-1]['_tmp'] = f'_{n_tmp:04d}'
         # a date that falls outside the folder's month (e.g. the day it was downloaded) is not trusted
         for r in rows:
             r['date_ok'] = r['date'].month == month
@@ -223,18 +237,28 @@ def main(src, work):
             rows.sort(key=lambda r: (not r['date_ok'], r['date'] if r['date_ok'] else dt.datetime.max, r['src']))
         else:
             rows.sort(key=lambda r: r['src'])
+        ready.setdefault(month, []).append((folder, rows, trusted >= len(rows) / 2))
+    for month, parts in sorted(ready.items()):
+        # several folders for one month ('12월 - 유아세례', '12월 성탄파티'): numbered as one month, each folder an
+        # event of its own, folders by date
+        if len(parts) > 1:
+            parts.sort(key=lambda x: folder_when(month, x[0], x[1]))
         np_, nv = 0, 0
-        for r in rows:
-            if r['kind'] == 'photo':
-                np_ += 1; name = f'm{month:02d}_p{np_:03d}.jpg'
-            else:
-                nv += 1; name = f'm{month:02d}_v{nv:02d}.mp4'
-            os.replace(os.path.join(out_dir, r.pop('_tmp') + os.path.splitext(name)[1]), os.path.join(out_dir, name))
-            r['file'] = name
-            r['date'] = r['date'].isoformat(timespec='seconds')
-            items.append(r)
-        print(f'month {month:2d} ({folder}): {np_} photos, {nv} videos, '
-              f'{"date order" if trusted >= len(rows) / 2 else "file-name order (dates not trusted)"}')
+        for folder, rows, by_date in parts:
+            p0, v0 = np_, nv
+            for r in rows:
+                if r['kind'] == 'photo':
+                    np_ += 1; name = f'm{month:02d}_p{np_:03d}.jpg'
+                else:
+                    nv += 1; name = f'm{month:02d}_v{nv:02d}.mp4'
+                os.replace(os.path.join(out_dir, r.pop('_tmp') + os.path.splitext(name)[1]), os.path.join(out_dir, name))
+                r['file'] = name
+                r['date'] = r['date'].isoformat(timespec='seconds')
+                if len(parts) > 1:
+                    r['event'] = folder
+                items.append(r)
+            print(f'month {month:2d} ({folder}): {np_ - p0} photos, {nv - v0} videos, '
+                  f'{"date order" if by_date else "file-name order (dates not trusted)"}')
     json.dump(dict(source=os.path.abspath(src), signature=sig, items=items), open(os.path.join(work, 'media.json'), 'w', encoding='utf-8'),
               ensure_ascii=False, indent=1)
     make_thumbs(work)

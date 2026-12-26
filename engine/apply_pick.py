@@ -4,7 +4,7 @@
 
 claude_pick.json: {"months": {"5": "p006 p001 S:p004+p005 p023! v01 ..."}, "cover": "m05_p054.jpg",
                    "cover_set": {"fx": .5, "fy": .4, "top": true}, "faces": {"m12_p014.jpg": [.5, .52]}}
-Tokens per month, in showing order: pNNN photo, vNN clip, S:pA+pB two portraits side by side, a trailing ! asks for
+Tokens per month, in showing order: pNNN photo, vNN clip (vNN@47.7 starts at that second), S:pA+pB two portraits side by side, a trailing ! asks for
 a pop + push-in on the face. Months get beats by how many entries they have; each month uses the program's approved
 pace (full_month_slots) for exactly that many entries, and the program's transition rules. Title, cover texts and the
 ending stay as the program made them; the arch takes the same number of tiles from the photos actually used.
@@ -34,14 +34,23 @@ mosaic = next(s for s in plan['shots'] if s.get('kind') == 'mosaic')
 body0, body1 = 16, mosaic['beat']
 months = sorted(PICK)
 entries = {m: PICK[m].split() for m in months}
-spans = ap.month_spans(months, [len(entries[m]) for m in months], body0, body1)
+# beats by how many entries a month has; where the song is quiet (slower cuts) a month may need a little more
+weight = {m: float(len(entries[m])) for m in months}
+for _ in range(200):
+    spans = ap.month_spans(months, [weight[m] for m in months], body0, body1)
+    short = [m for m, m0, m1 in spans
+             if len(ap.full_month_slots(song, m0, m1, False, random.Random(7), len(entries[m]))) < len(entries[m])]
+    if not short:
+        break
+    for m in short:
+        weight[m] *= 1.03
 
 shots, recent, used = list(head), [], []
 lift_beats = set(ap.lifts(song))
 report = []
 for m, m0, m1 in spans:
     ent = entries[m]
-    slots = ap.full_month_slots(song, m0, m1, False, rnd, len(ent))
+    slots = ap.full_month_slots(song, m0, m1, False, random.Random(7), len(ent))
     slots = [(b, n) for b, n, k in slots]
     if len(slots) < len(ent):
         raise SystemExit(f'month {m}: {len(slots)} slots for {len(ent)} entries')
@@ -58,10 +67,12 @@ for m, m0, m1 in spans:
     for si, ((beat, n), tok) in enumerate(zip(slots, ent)):
         first = si == 0
         if tok.startswith('v'):
+            tok, _, at = tok.partition('@')            # v51@47.7: from that second of the clip
             vid = items[fname(m, tok)]
             need_s = B[min(int(beat + n), len(B) - 1)] - B[int(beat)] + .4
-            start = round(max(0.0, vid['duration'] - need_s) * .35, 2)
-            tr = 'flash' if beat in lift_beats else ap.choose_trans(['leak', 'zoom', 'spin'], recent, rnd)
+            start = float(at) if at else round(max(0.0, vid['duration'] - need_s) * .35, 2)
+            tr = 'flash' if beat in lift_beats else ap.choose_trans(
+                ['leak', 'zoom', 'spin', 'whipL', 'whipR', 'whipU'] if n >= 2 else ap.POOL1, recent, rnd)
             shots.append(dict(beat=beat, kind='clip', src=vid['file'], **{'from': start},
                               layout='portrait' if ap.is_portrait(vid) else 'full', month=m, trans=tr))
             recent.append(tr); continue
