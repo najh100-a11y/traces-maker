@@ -1,7 +1,7 @@
 {
   "name": "traces-maker",
   "productName": "TracesMaker",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "진숲의 흔적들: 사진과 영상, 노래로 돌아보기 영상을 만드는 프로그램",
   "main": "dist/main.js",
   "private": true,
